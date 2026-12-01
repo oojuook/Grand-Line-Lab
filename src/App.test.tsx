@@ -1,0 +1,21 @@
+// @vitest-environment jsdom
+import React from 'react';
+import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
+import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {simulate,type Config} from './engine';
+vi.mock('./simulation.worker?worker&inline',()=>({default:class MockWorker{
+ onmessage:((event:{data:unknown})=>void)|null=null;onerror:unknown=null;stopped=false;
+ postMessage(config:Config){Promise.resolve().then(()=>{if(!this.stopped)this.onmessage?.({data:{type:'result',result:simulate(config)}});});}
+ terminate(){this.stopped=true;}
+}}));
+import App from './App';
+beforeEach(()=>{localStorage.clear();history.replaceState(null,'','#cards');vi.stubGlobal('scrollTo',vi.fn());});
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
+function openSimulator(){render(<App/>);fireEvent.click(screen.getByRole('button',{name:'Simulator'}));}
+describe('Draw Lab user journeys',()=>{
+ it('opens with the modified Buggy deck and no fabricated results',()=>{openSimulator();expect((screen.getByLabelText(/Target card/) as HTMLSelectElement).value).toBe('EB05-021');expect(screen.getByText('50 / 50')).toBeTruthy();expect(screen.getByText(/Hope ×2 replacing/)).toBeTruthy();expect(screen.getByText('No sample data is shown. Choose your settings and run a simulation.')).toBeTruthy();});
+ it('maps going second at 5 DON to turn 3 with 6 DON',()=>{openSimulator();fireEvent.click(screen.getByRole('button',{name:'DON milestone'}));fireEvent.change(screen.getByLabelText('Play order'),{target:{value:'second'}});expect(screen.getByText(/second player passes the odd milestone/)).toBeTruthy();expect((screen.getByLabelText('At least this DON') as HTMLSelectElement).value).toBe('5');});
+ it('runs the selected number of games and marks changed settings stale',async()=>{openSimulator();fireEvent.change(screen.getByLabelText('Number of simulations'),{target:{value:'100'}});fireEvent.click(screen.getByRole('button',{name:'Run simulation'}));await screen.findByText(/successful games/);expect((screen.getByRole('button',{name:'Export CSV'}) as HTMLButtonElement).disabled).toBe(false);expect(screen.getByRole('heading',{name:'Trial replay · 1'})).toBeTruthy();fireEvent.change(screen.getByLabelText('Play order'),{target:{value:'second'}});expect(screen.getByText(/Settings changed. Run again/)).toBeTruthy();});
+ it('blocks a non-50-card deck and resets all settings',async()=>{openSimulator();fireEvent.change(screen.getByLabelText('Copies of EB02-031'),{target:{value:'1'}});expect(screen.getByRole('alert').textContent).toContain('exactly 50');fireEvent.click(screen.getByRole('button',{name:'Run simulation'}));await waitFor(()=>expect(screen.queryByText(/successful games/)).toBeNull());fireEvent.click(screen.getByRole('button',{name:'Reset experiment'}));expect(screen.getByText('50 / 50')).toBeTruthy();expect(screen.queryByRole('alert')).toBeNull();});
+ it('supports either Alvida printing and natural-only mode',()=>{openSimulator();fireEvent.change(screen.getByLabelText(/Target card/),{target:{value:'alvida-any'}});expect(screen.getByText('6 copies in your current deck')).toBeTruthy();fireEvent.change(screen.getByLabelText(/Simulation model/),{target:{value:'natural'}});expect(screen.queryByText('Save 5 DON for Buggy')).toBeNull();});
+});
