@@ -1,5 +1,5 @@
 import {byId,getCard,leaderFor,maxCopies,type Card} from './cards';
-import {defaultConfig,type Config} from './engine';
+import {defaultConfig,effectiveKeepRule,type Config} from './engine';
 export const STORAGE_KEY='draw-lab-deck-v2';
 export function deckText(c:Config){return [`1 ${c.leader||'OP09-042'}`,...Object.entries(c.counts).filter(([,n])=>n>0).map(([id,n])=>`${n} ${id}`)].join('\n');}
 export function parseDeck(text:string,currentLeader='OP09-042'){
@@ -24,7 +24,9 @@ export function readDraft():Config{
   if(!draft||!getCard(draft.leader)||byId[draft.leader].kind!=='Leader'||!draft.counts||typeof draft.counts!=='object'||Array.isArray(draft.counts))throw new Error('Invalid draft');
   for(const [id,n] of Object.entries(draft.counts)){const card=getCard(id);if(!card||card.kind==='Leader'||typeof n!=='number'||!Number.isInteger(n)||n<0||n>maxCopies(card))throw new Error('Invalid count');}
   const target=typeof draft.target==='string'&&(draft.target==='alvida-any'||getCard(draft.target)?.kind!=='Leader'&&getCard(draft.target))?draft.target:defaultConfig.target;
-  return{...structuredClone(defaultConfig),leader:draft.leader,counts:draft.counts,target,mode:draft.mode==='search'?'search':'natural'};
+  const mode=draft.mode==='search'?'search':'natural';
+  const keepRule=effectiveKeepRule({keepRule:draft.keepRule==='searchers'?'searchers':'target'});
+  return{...structuredClone(defaultConfig),leader:draft.leader,counts:draft.counts,target,mode,reserveLeader:typeof draft.reserveLeader==='boolean'?draft.reserveLeader:defaultConfig.reserveLeader,keepRule,keepSearchers:Number.isInteger(draft.keepSearchers)&&draft.keepSearchers>=1&&draft.keepSearchers<=5?draft.keepSearchers:2};
  }catch{return structuredClone(defaultConfig);}
 }
 export function findCards(list:Card[],query:string){const q=query.toLowerCase().replace(/[^a-z0-9]/g,'');if(!q)return list;return list.filter(c=>`${c.id} ${c.name} ${c.types?.join(' ')} ${c.effect||''}`.toLowerCase().replace(/[^a-z0-9]/g,'').includes(q));}

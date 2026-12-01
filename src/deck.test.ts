@@ -88,4 +88,13 @@ describe('safe localStorage drafts', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: 'OP09-042', counts: { 'OP09-056': 4 }, target: 'OP99-999', mode: 'invalid' }));
     expect(readDraft()).toEqual({ ...defaultConfig, counts: { 'OP09-056': 4 }, mode: 'natural' });
   });
+  it('migrates legacy drafts and normalizes keep-rule settings', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: defaultConfig.leader, counts: originalCounts, mode: 'search', reserveLeader: false }));
+    expect(readDraft().keepRule).toBe('target');
+    expect(readDraft().keepSearchers).toBe(2);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: defaultConfig.leader, counts: originalCounts, mode: 'natural', keepRule: 'searchers', keepSearchers: 4 }));
+    expect(readDraft()).toMatchObject({ mode: 'natural', keepRule: 'searchers', keepSearchers: 4 });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: defaultConfig.leader, counts: originalCounts, mode: 'search', keepRule: 'searchers', keepSearchers: 2.5 }));
+    expect(readDraft().keepSearchers).toBe(2);
+  });
 });

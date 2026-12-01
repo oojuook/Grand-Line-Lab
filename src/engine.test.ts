@@ -8,6 +8,8 @@ const miss = (copies: number, draws: number) => {
   for (let i = 0; i < draws; i++) { numerator *= 50 - copies - i; denominator *= 50 - i; }
   return numerator / denominator;
 };
+const missFor = (total:number,copies:number,draws:number)=>{let value=1;for(let i=0;i<draws;i++)value*=(total-copies-i)/(total-i);return value;};
+const binom=(n:number,k:number)=>{let value=1;for(let i=1;i<=k;i++)value=value*(n-k+i)/i;return value;};
 // Encode a specified permutation as Fisher–Yates choices, without replacing engine code.
 function shuffleChoices(input: string[], desired: string[]) {
   const work = [...input], choices: number[] = [];
@@ -38,6 +40,7 @@ function sequence(values: number[]) {
 }
 const filler = ['OP18-047', 'OP18-047', 'ST25-002', 'ST25-002'];
 const life = ['ST25-005', 'ST25-005', 'ST25-004', 'ST25-004', 'OP09-051'];
+const searcherFive = ['OP09-056', 'OP09-056', 'OP18-047', 'ST25-002', 'ST25-002'];
 
 describe('exact natural probabilities', () => {
   it('four copies, first turn 3: independently computed hypergeometric values', () => {
@@ -55,6 +58,30 @@ describe('exact natural probabilities', () => {
       const desired = arranged([id]);
       expect(trial(config({ target }), sequence(shuffleChoices(deckFor(originalCounts), desired)), false, 1).hits).toEqual([true]);
     }
+  });
+  it('computes an exact searcher-keep reference that agrees with Monte Carlo', () => {
+    const c = config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, runs: 20000, seed: 314159 });
+    const searcherCopies = 4 + 4 + 2;
+    const targetCopies = 4;
+    const fillerCopies = 50 - targetCopies - searcherCopies;
+    const notKept = [binom(searcherCopies, 0) * binom(fillerCopies, 5), binom(searcherCopies, 1) * binom(fillerCopies, 4)].reduce((a, b) => a + b, 0);
+    const notKeptProbability = notKept / binom(50, 5);
+    const noTargetProbability = miss(targetCopies, 5);
+    const redrawSuccess = 1 - miss(targetCopies, 7);
+    const keptWithoutTargetSuccess = 1 - missFor(45, targetCopies, 2);
+    const expected = (1 - noTargetProbability) + (noTargetProbability - notKeptProbability) * keptWithoutTargetSuccess + notKeptProbability * redrawSuccess;
+    expect(exactNatural(c)).toBeCloseTo(expected, 14);
+    const result = simulate(c);
+    expect(Math.abs(result.hits[2] / result.n - expected)).toBeLessThan(0.01);
+  });
+  it('does not count target copies as non-target searchers in the exact keep formula', () => {
+    const c = config({ target: 'EB02-031', mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, runs: 20000, seed: 314159 });
+    const targetCopies = 2, nonTargetSearchers = 8, fillerCopies = 50 - targetCopies - nonTargetSearchers;
+    const notKeptProbability = (binom(nonTargetSearchers, 0) * binom(fillerCopies, 5) + binom(nonTargetSearchers, 1) * binom(fillerCopies, 4)) / binom(50, 5);
+    const noTargetProbability = miss(targetCopies, 5);
+    const expected = (1 - noTargetProbability) + (noTargetProbability - notKeptProbability) * (1 - missFor(45, targetCopies, 2)) + notKeptProbability * (1 - miss(targetCopies, 7));
+    expect(exactNatural(c)).toBeCloseTo(expected, 14);
+    expect(Math.abs(simulate(c).hits[2] / c.runs - expected)).toBeLessThan(0.01);
   });
   it.each(['first', 'second'] as const)('all turn checkpoints and extra draws: %s', order => {
     for (let turn = 1; turn <= 6; turn++) for (let extraDraws = 0; extraDraws <= 3; extraDraws++) {
@@ -112,6 +139,46 @@ describe('setup, turn order and full mulligan', () => {
     const t = trial(config({ mulligan: true }), sequence(shuffleChoices(deckFor(originalCounts), desired)), true, 1);
     expect(t.mulligan).toBe(false);
     expect(t.hits).toEqual([true]);
+  });
+  it('keeps when two duplicate supported searchers meet the threshold and excludes Stage from the count', () => {
+    const t = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...searcherFive, ...life]))), true, 0);
+    expect(t.initialSearchers).toBe(2);
+    expect(t.mulligan).toBe(false);
+    expect(t.opening).toEqual(searcherFive);
+    expect(t.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('threshold is met');
+    const stageInitial = ['OP09-060', 'OP09-056', 'OP18-047', 'ST25-002', 'ST25-002'];
+    const withStage = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 1, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...stageInitial, ...life]))), true, 0);
+    expect(withStage.initialSearchers).toBe(1);
+    expect(withStage.mulligan).toBe(false);
+    expect(withStage.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('1-searcher threshold is met');
+    const stageDeck = arranged([...stageInitial, ...life]);
+    const stageReturned = [...stageDeck.slice(5), ...stageDeck.slice(0, 5)];
+    const stageReplacement = arranged([...searcherFive, ...life]);
+    const stageRedraw = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence([...shuffleChoices(deckFor(originalCounts), stageDeck), ...shuffleChoices(stageReturned, stageReplacement)]), true, 0);
+    expect(stageRedraw.initialSearchers).toBe(1);
+    expect(stageRedraw.mulligan).toBe(true);
+    expect(stageRedraw.opening).toEqual(searcherFive);
+  });
+  it('uses one full redraw when fewer than the selected searcher count is present', () => {
+    const initial = ['OP09-056', 'OP09-057', 'OP18-047', 'ST25-002', 'ST25-002'];
+    const initialDeck = arranged([...initial, ...life]);
+    const returned = [...initialDeck.slice(5), ...initialDeck.slice(0, 5)];
+    const replacement = arranged(['OP09-048', ...filler, ...life]);
+    const rng = sequence([...shuffleChoices(deckFor(originalCounts), initialDeck), ...shuffleChoices(returned, replacement)]);
+    const t = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 3, turn: 0 }), rng, true, 0);
+    expect(t.initialSearchers).toBe(2);
+    expect(t.mulligan).toBe(true);
+    expect(t.opening).toEqual(replacement.slice(0, 5));
+    expect(t.steps.some(s => s.label === 'Full-hand redraw')).toBe(true);
+  });
+  it('target presence overrides even a five-searcher threshold and natural-only mode still counts searchers', () => {
+    const targetHand = arranged(['EB05-021', ...filler, ...life]);
+    const kept = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 5, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), targetHand)), true, 0);
+    expect(kept.initialSearchers).toBe(0);
+    expect(kept.mulligan).toBe(false);
+    const natural = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...searcherFive, ...life]))), true, 0);
+    expect(natural.initialSearchers).toBe(2);
+    expect(natural.mulligan).toBe(false);
   });
 });
 
@@ -202,7 +269,7 @@ describe('exposed search mode only', () => {
 });
 
 describe('configuration input errors', () => {
-  it.each(['mode', 'order', 'endpoint', 'phase'] as const)('rejects invalid runtime enum %s before simulation', key => {
+  it.each(['mode', 'order', 'endpoint', 'phase', 'keepRule'] as const)('rejects invalid runtime enum %s before simulation', key => {
     const c = { ...config(), [key]: 'invalid' } as Config;
     expect(configError(c)).toBe('Invalid simulation settings.');
     expect(() => simulate(c)).toThrow('Invalid simulation settings.');
@@ -221,6 +288,7 @@ describe('configuration input errors', () => {
     ['seed', -1], ['seed', 4294967296], ['seed', 0.5], ['seed', NaN],
     ['turn', 0], ['turn', 7], ['turn', 1.5], ['don', 0], ['don', 11], ['don', 1.5],
     ['extraDraws', -1], ['extraDraws', 4], ['extraDraws', 0.5],
+    ['keepSearchers', 0], ['keepSearchers', 6], ['keepSearchers', 2.5], ['keepSearchers', NaN],
   ])('rejects invalid %s=%s and simulate throws the reported error', (key, value) => {
     const c = config({ [key]: value });
     expect(configError(c)).not.toBe('');

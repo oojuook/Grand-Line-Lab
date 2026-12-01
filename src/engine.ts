@@ -1,22 +1,39 @@
 import {byId,deckSize,targetCount,targetIds,type Card,originalCounts,leaderFor,compatible,getCard,maxCopies} from './cards';
-export type Config={randomSeed?:boolean;leader?:string;target:string;counts:Record<string,number>;order:'first'|'second';endpoint:'turn'|'don';turn:number;don:number;mulligan:boolean;mode:'natural'|'search';phase:'draw'|'main';reserveLeader:boolean;runs:number;seed:number;extraDraws:number};
-export const defaultConfig:Config={randomSeed:true,leader:'OP09-042',target:'EB05-021',counts:{...originalCounts},order:'first',endpoint:'turn',turn:3,don:5,mulligan:true,mode:'search',phase:'main',reserveLeader:true,runs:10000,seed:314159,extraDraws:0};
+export type KeepRule='target'|'searchers';
+export type Config={randomSeed?:boolean;leader?:string;target:string;counts:Record<string,number>;order:'first'|'second';endpoint:'turn'|'don';turn:number;don:number;mulligan:boolean;keepRule:KeepRule;keepSearchers:number;mode:'natural'|'search';phase:'draw'|'main';reserveLeader:boolean;runs:number;seed:number;extraDraws:number};
+export const defaultConfig:Config={randomSeed:true,leader:'OP09-042',target:'EB05-021',counts:{...originalCounts},order:'first',endpoint:'turn',turn:3,don:5,mulligan:true,keepRule:'target',keepSearchers:2,mode:'search',phase:'main',reserveLeader:true,runs:10000,seed:314159,extraDraws:0};
 export type ReplayState={hand:string[];deck:string[];life:string[];field:string[];trash:string[];stage:string|null;donTotal:number;donAvailable:number;stageRested:boolean;phase:string;targetInHand:boolean};
 export type Step={turn:number;label:string;detail:string;state?:ReplayState;revealed?:string[]};
-export type Trial={hits:boolean[];ready:boolean[];mulligan:boolean;opening:string[];life:string[];steps:Step[];finalHand:string[]};
+export type Trial={hits:boolean[];ready:boolean[];mulligan:boolean;opening:string[];initialSearchers:number;life:string[];steps:Step[];finalHand:string[]};
 export type Result={config:Config;n:number;hits:number[];ready:number[];mulligans:number;interval:[number,number];sample:Trial[];elapsed:number;trialSeeds?:Uint32Array};
 export function donAt(turn:number,order:Config['order']){return Math.min(10,order==='first'?2*turn-1:2*turn);}
 export function goalTurn(config:Config){if(config.endpoint==='turn')return config.turn;for(let t=1;t<=6;t++)if(donAt(t,config.order)>=config.don)return t;return 6;}
 export function drawsAt(turn:number,order:Config['order']){return order==='first'?turn-1:turn;}
 export function missProbability(total:number,copies:number,draws:number){let p=1;for(let i=0;i<draws;i++)p*=Math.max(0,total-copies-i)/(total-i);return p;}
-export function exactNatural(config:Config,turn=goalTurn(config)){const copies=targetCount(config.target,config.counts);const n=5+drawsAt(turn,config.order)+turn*config.extraDraws;const miss=missProbability(50,copies,Math.min(50,n));return 1-(config.mulligan?missProbability(50,copies,5)*miss:miss);}
+export function effectiveKeepRule(c:Pick<Config,'keepRule'>):KeepRule{return c.keepRule==='searchers'?'searchers':'target';}
+export function choose(n:number,k:number){if(k<0||k>n)return 0;let value=1;for(let i=1;i<=k;i++)value=value*(n-k+i)/i;return value;}
+// A searcher kept without the target still has to draw it from the 45-card remainder.
+export function exactNatural(config:Config,turn=goalTurn(config)){
+ const copies=targetCount(config.target,config.counts),n=Math.min(50,5+drawsAt(turn,config.order)+turn*config.extraDraws);
+ const hitOpening=1-missProbability(50,copies,5),redrawSuccess=1-missProbability(50,copies,n);
+ if(!config.mulligan)return redrawSuccess;
+ if(effectiveKeepRule(config)==='target')return hitOpening+(1-hitOpening)*redrawSuccess;
+ const targetIdsForKeep=new Set(targetIds(config.target));
+ const searcherCopies=deckFor(config.counts).filter(id=>!targetIdsForKeep.has(id)&&['searchMr3','searchGuild','searchHope'].includes(byId[id].action||'')).length;
+ const fillerCopies=50-copies-searcherCopies;let notKept=0;
+ for(let searchers=0;searchers<config.keepSearchers;searchers++)notKept+=choose(searcherCopies,searchers)*choose(fillerCopies,5-searchers);
+ const notKeptProbability=notKept/choose(50,5),noTargetProbability=missProbability(50,copies,5);
+ const keptWithoutTargetProbability=noTargetProbability-notKeptProbability;
+ const laterDraws=n-5,keptHandSuccess=1-missProbability(45,copies,laterDraws);
+ return hitOpening+keptWithoutTargetProbability*keptHandSuccess+notKeptProbability*redrawSuccess;
+}
 export function wilson(hits:number,n:number):[number,number]{if(n===0)return[0,1];const z=1.95996398454,p=hits/n,den=1+z*z/n;const center=(p+z*z/(2*n))/den,margin=z*Math.sqrt(p*(1-p)/n+z*z/(4*n*n))/den;return[Math.max(0,center-margin),Math.min(1,center+margin)];}
 export function seededRandom(seed:number){let a=seed>>>0;const rng=()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296;};rng.state=()=>a;return rng;}
 export function shuffle<T>(items:T[],rng:()=>number){for(let i=items.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[items[i],items[j]]=[items[j],items[i]];}return items;}
 export function deckFor(counts:Record<string,number>){return Object.entries(counts).flatMap(([id,count])=>Array.from({length:count},()=>id));}
 export function eligible(card:Card,action:Card['action']){if(action==='searchHope')return card.cost>=4;if(action==='searchGuild')return card.crossGuild;if(action==='searchMr3')return(card.crossGuild||card.baroque)&&card.name.replace(/\W/g,'').toLowerCase()!=='mr3galdino';return false;}
 export function configError(c:Config){
- if(!['natural','search'].includes(c.mode)||!['first','second'].includes(c.order)||!['turn','don'].includes(c.endpoint)||!['draw','main'].includes(c.phase))return'Invalid simulation settings.';
+ if(!['natural','search'].includes(c.mode)||!['first','second'].includes(c.order)||!['turn','don'].includes(c.endpoint)||!['draw','main'].includes(c.phase)||!['target','searchers'].includes(c.keepRule))return'Invalid simulation settings.';
  if(!targetIds(c.target).every(id=>getCard(id)&&byId[id].kind!=='Leader'))return'Choose a target card from this deck.';
  const leader=leaderFor(c.leader);if(!leader||leader.kind!=='Leader')return'Choose a valid Leader card.';
  if(deckSize(c.counts)!==50)return'Your main deck must contain exactly 50 cards.';
@@ -28,17 +45,34 @@ export function configError(c:Config){
  if(!Number.isInteger(c.seed)||c.seed<0||c.seed>4294967295)return'Use a seed from 0 to 4,294,967,295.';
  if(!Number.isInteger(c.turn)||c.turn<1||c.turn>6)return'Choose your turn 1–6.';
  if(!Number.isInteger(c.don)||c.don<1||c.don>10)return'Choose a DON milestone from 1 to 10.';
- if(!Number.isInteger(c.extraDraws)||c.extraDraws<0||c.extraDraws>3)return'Extra draws must be 0–3 each own turn.';return'';
+ if(!Number.isInteger(c.extraDraws)||c.extraDraws<0||c.extraDraws>3)return'Extra draws must be 0–3 each own turn.';
+ if(!Number.isInteger(c.keepSearchers)||c.keepSearchers<1||c.keepSearchers>5)return'Choose a searcher keep threshold from 1 to 5.';return'';
 }
 export function trial(c:Config,rng:()=>number,audit=false,maxTurns=6):Trial{
  let deck=shuffle(deckFor(c.counts),rng),hand=deck.splice(0,5),mulligan=false;
  const targets=new Set(targetIds(c.target));
  const hasTarget=()=>hand.some(id=>targets.has(id));
+ const isSearcher=(id:string)=>['searchMr3','searchGuild','searchHope'].includes(byId[id].action||'');
+ const openingSearchers=hand.filter(isSearcher).length;
+ const keepRule=effectiveKeepRule(c);
+ const keepOpening=hasTarget()||(keepRule==='searchers'&&openingSearchers>=c.keepSearchers);
  let life:string[]=[],stage=false,stageUsed=false,available=0,totalDon=0,phase='Setup';const field:string[]=[],trash:string[]=[],steps:Step[]=[],hits:boolean[]=[],ready:boolean[]=[];
  const goal=goalTurn(c);
  const log=(turn:number,label:string,detail:string,revealed?:string[])=>{if(audit)steps.push({turn,label,detail,revealed:revealed?[...revealed]:undefined,state:{hand:[...hand],deck:[...deck],life:[...life],field:[...field],trash:[...trash],stage:stage?'OP09-060':null,donTotal:totalDon,donAvailable:available,stageRested:stageUsed,phase,targetInHand:hasTarget()}});};
  log(0,'Shuffle & opening draw','Freshly shuffled all 50 cards, then drew 5.');
- if(c.mulligan&&!hasTarget()){deck=shuffle([...deck,...hand],rng);hand=deck.splice(0,5);mulligan=true;log(0,'Full-hand redraw','Returned all 5 cards, shuffled all 50, and drew a new opening hand.');}
+ const targetPresent=hasTarget();
+ const searcherSummary=`${openingSearchers} supported ${openingSearchers===1?'searcher':'searchers'} in the opening five.`;
+ const reviewDetail=!c.mulligan
+  ?`${targetPresent?'Target present.':'Target absent.'} ${searcherSummary} Mulligan is disabled, so this hand is kept.`
+  :targetPresent
+   ?`${searcherSummary} Target present. Decision: keep this hand under the ${keepRule==='searchers'?`target-or-≥${c.keepSearchers}-searcher`:'target'} rule.`
+   :keepOpening
+    ?`${searcherSummary} Target absent, but the ${c.keepSearchers}-searcher threshold is met. Decision: keep this hand and do not redraw.`
+    :keepRule==='searchers'
+     ?`${searcherSummary} Target absent and fewer than ${c.keepSearchers} supported searchers. Decision: return all five and take the one full-hand redraw.`
+     :`${searcherSummary} Target absent. Decision: return all five and take the one full-hand redraw.`;
+ log(0,'Opening hand review',reviewDetail);
+ if(c.mulligan&&!keepOpening){deck=shuffle([...deck,...hand],rng);hand=deck.splice(0,5);mulligan=true;log(0,'Full-hand redraw','Returned all 5 cards, shuffled all 50, and drew a new opening hand.');}
  const opening=[...hand];life=deck.splice(0,leaderFor(c.leader)?.life??5);
  log(0,mulligan?'Full mulligan':'Opening hand',opening.map(id=>byId[id].name+' ('+id+')').join(', '));
  log(0,'Set hidden Life',`${life.length} Life cards set after the final opening hand. They remain unavailable.`);
@@ -73,7 +107,7 @@ export function trial(c:Config,rng:()=>number,audit=false,maxTurns=6):Trial{
  }
  snapshot();log(turn,`Turn ${turn} checkpoint`,`${donAt(turn,c.order)} total DON; ${available} unspent; target ${hasTarget()?'in hand':'not in hand'}.`);
  }
- return{hits,ready,mulligan,opening,life,steps,finalHand:[...hand]};
+ return{hits,ready,mulligan,opening,initialSearchers:openingSearchers,life,steps,finalHand:[...hand]};
 }
 export function simulate(c:Config):Result{const error=configError(c);if(error)throw new Error(error);const rng=seededRandom(c.seed),start=Date.now();const hits=Array(6).fill(0),ready=Array(6).fill(0),sample:Trial[]=[],trialSeeds=new Uint32Array(c.runs);let mulligans=0;for(let i=0;i<c.runs;i++){trialSeeds[i]=rng.state();const t=trial(c,rng,i<6,goalTurn(c));t.hits.forEach((yes,n)=>{if(yes)hits[n]++;});t.ready.forEach((yes,n)=>{if(yes)ready[n]++;});if(t.mulligan)mulligans++;if(i<6)sample.push(t);}return{config:structuredClone(c),n:c.runs,hits,ready,mulligans,interval:wilson(hits[goalTurn(c)-1],c.runs),sample,trialSeeds,elapsed:Date.now()-start};}
 export function replayTrial(result:Result,index:number,maxTurns=goalTurn(result.config)):Trial{

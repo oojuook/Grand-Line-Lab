@@ -9,12 +9,14 @@ A browser-only One Piece Card Game deck builder and target-acquisition simulator
 - Choose a Leader, add/remove cards and edit counts. Preserve incompatible cards in drafts while warning before simulation. Main deck must be 50 cards with compatible colors and printing copy limits. Printed “any number of this card” exceptions are recognized. This is not a complete regional ban/rotation/special-Leader legality checker.
 - Card details show source effect/Trigger text and whether the simulator implements the effect.
 - Import/export plain deck lists (`1 OP09-042`, `4 OP09-056`, or `OP09-056 x4`). Invalid IDs, conflicting/negative quantities, multiple Leaders and over-limit printings are rejected without partial changes.
-- Deck, Leader, target and model auto-save to localStorage. Corrupted drafts fall back safely to the Buggy preset. Browser storage failures show an export reminder. There is no account, cloud sync or backend.
-- Choose any main-deck card as the target; either Alvida printing remains supported as a combined target. Choose own turn 1–6 or at-least-DON milestone 1–10, first/second player, checkpoint, full-hand mulligan, seed and 100–1,000,000 simulations. Runs use an inline Web Worker with cancellation and progress; changed settings mark old results stale.
+- Deck, Leader, target, model, keep rule and searcher threshold auto-save to localStorage. Corrupted drafts fall back safely to the Buggy preset. Browser storage failures show an export reminder. There is no account, cloud sync or backend.
+- Choose any main-deck card as the target; either Alvida printing remains supported as a combined target. Choose own turn 1–6 or at-least-DON milestone 1–10, first/second player, checkpoint, one full-hand redraw and adjustable keep rule, seed and 100–1,000,000 simulations. Runs use an inline Web Worker with cancellation and progress; changed settings mark old results stale.
+
+The searcher keep rule counts Mr.3, Cross Guild and Hope as supported searchers, including duplicate copies; Emptee Bluffs Island is not counted because it is a Stage draw rather than a search effect. The simulator keeps the opening hand when it contains the selected target or at least the configured threshold (default two) of those searchers. Otherwise it performs the one allowed full-hand redraw. This rule can be used in either simulation model: in natural-only mode, searcher cards are used only as an opening-hand keep heuristic and their effects are not resolved. Replay's opening-hand review records the searcher count and the explicit keep-or-redraw decision.
 
 ## Multiple saved decks
 
-The Saved decks panel stores multiple named lists in `grand-line-lab-saved-decks-v1` in localStorage, separately from the existing auto-saved working draft. Save as new, load, update, rename, delete and export individual lists. Each slot stores the Leader, card quantities, target, simulation model and Buggy-reserve setting; other experiment settings stay unchanged when loading. Incomplete or color-incompatible drafts may be saved, but simulations still require a valid deck.
+The Saved decks panel stores multiple named lists in `grand-line-lab-saved-decks-v1` in localStorage, separately from the existing auto-saved working draft. Save as new, load, update, rename, delete and export individual lists. Each slot stores the Leader, card quantities, target, simulation model, Buggy-reserve setting, keep rule and searcher threshold; other experiment settings stay unchanged when loading. Slots saved before the keep-rule feature migrate to the target rule and threshold two. Incomplete or color-incompatible drafts may be saved, but simulations still require a valid deck.
 
 Loading a different list, updating a saved list and deleting require confirmation. Duplicate names are rejected. Storage errors do not report success or overwrite corrupted data, and concurrent tab changes are checked before writing. This is browser/device-local storage, not account or cloud sync. Export important lists as backups; import them in the card library and save under a name to restore them.
 
@@ -57,6 +59,7 @@ With K target copies and n = 5 + normal draws:
 
 - No mulligan: `1 - C(50-K,n)/C(50,n)`.
 - Target-focused full-hand mulligan: `1 - [C(50-K,5)/C(50,5)] * [C(50-K,n)/C(50,n)]`.
+- Searcher-keep full-hand mulligan: split opening hands into three cases—target present, target absent with at least T non-target searchers (kept), and target absent with fewer than T searchers (redrawn). A kept hand then draws from its 45-card remainder; a redrawn hand is treated as n draws from a fresh 50-card deck.
 
 Hidden Life positions do not alter this unconditional natural-draw formula. Observing specific Life contents would change conditional probabilities. Monte Carlo results use a Wilson 95% sampling interval, describing sampling uncertainty only, not missing gameplay effects. Six sample trials are retained without filtering for wins. The internal extraDraws parameter stays zero in the UI.
 
