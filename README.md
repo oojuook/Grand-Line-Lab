@@ -33,6 +33,8 @@ npm test -- --pool=threads --maxWorkers=1 --minWorkers=1
 npm run build
 ```
 
+Dependencies use the public npm registry (`https://registry.npmjs.org/`) in both `.npmrc` and `package-lock.json`, so public GitHub/Vercel builds do not need access to a private registry. Upload `package.json`, `package-lock.json`, `index.html`, all source/configuration files and `.npmrc` at the repository root. In Vercel use the Vite preset, build command `npm run build`, output `dist`, and install command `npm ci --include=dev`.
+
 Vite prints the development URL. `dist/index.html` is a self-contained upload-safe build: JavaScript, CSS, worker code and 30 compact image atlases containing all 2,950 thumbnails are embedded. No separate image requests are required. Google Fonts have sans-serif fallbacks. Thumbnail artwork is optimized for browsing; printed effects are also available as readable text.
 
 All card thumbnails are locally cached, so they do not depend on cross-site embedding from Bandai's image host. The official host's `Cross-Origin-Resource-Policy: same-site` blocks direct third-party image embedding. Official full-size card-reference links still use Bandai's website.
