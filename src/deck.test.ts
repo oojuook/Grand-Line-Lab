@@ -94,7 +94,8 @@ describe('safe localStorage drafts', () => {
     expect(readDraft().keepSearchers).toBe(2);
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: defaultConfig.leader, counts: originalCounts, mode: 'natural', keepRule: 'searchers', keepSearchers: 4 }));
     expect(readDraft()).toMatchObject({ mode: 'natural', keepRule: 'searchers', keepSearchers: 4 });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: defaultConfig.leader, counts: originalCounts, mode: 'search', keepRule: 'searchers', keepSearchers: 2.5 }));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ leader: defaultConfig.leader, counts: originalCounts, mode: 'search', keepRule: 'searchers', keepSearchers: 2.5, keepCardIds: ['OP09-048', 'OP09-048', 'OP09-042', 'OP99-999', 'EB05-021'] }));
     expect(readDraft().keepSearchers).toBe(2);
+    expect(readDraft().keepCardIds).toEqual(['OP09-048']);
   });
 });

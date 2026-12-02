@@ -59,25 +59,57 @@ describe('exact natural probabilities', () => {
       expect(trial(config({ target }), sequence(shuffleChoices(deckFor(originalCounts), desired)), false, 1).hits).toEqual([true]);
     }
   });
-  it('computes an exact searcher-keep reference that agrees with Monte Carlo', () => {
-    const c = config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, runs: 20000, seed: 314159 });
-    const searcherCopies = 4 + 4 + 2;
+  it('computes an exact Stage-aware keep-card reference and independently checks it by Monte Carlo', () => {
+    const exact = config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, runs: 20000, seed: 314159 });
+    const keepCopies = 4 + 4 + 2 + 2;
     const targetCopies = 4;
-    const fillerCopies = 50 - targetCopies - searcherCopies;
-    const notKept = [binom(searcherCopies, 0) * binom(fillerCopies, 5), binom(searcherCopies, 1) * binom(fillerCopies, 4)].reduce((a, b) => a + b, 0);
+    const fillerCopies = 50 - targetCopies - keepCopies;
+    const notKept = [binom(keepCopies, 0) * binom(fillerCopies, 5), binom(keepCopies, 1) * binom(fillerCopies, 4)].reduce((a, b) => a + b, 0);
     const notKeptProbability = notKept / binom(50, 5);
     const noTargetProbability = miss(targetCopies, 5);
     const redrawSuccess = 1 - miss(targetCopies, 7);
     const keptWithoutTargetSuccess = 1 - missFor(45, targetCopies, 2);
     const expected = (1 - noTargetProbability) + (noTargetProbability - notKeptProbability) * keptWithoutTargetSuccess + notKeptProbability * redrawSuccess;
-    expect(exactNatural(c)).toBeCloseTo(expected, 14);
-    const result = simulate(c);
-    expect(Math.abs(result.hits[2] / result.n - expected)).toBeLessThan(0.01);
+    expect(exactNatural(exact)).toBeCloseTo(expected, 14);
+    const sampled = config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, runs: 50000, seed: 271828 });
+    const result = simulate(sampled);
+    expect(Math.abs(result.hits[2] / result.n - exactNatural(sampled))).toBeLessThan(0.005);
   });
-  it('does not count target copies as non-target searchers in the exact keep formula', () => {
+  it('computes an exact custom-anchor keep-card reference', () => {
+    const c = config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, keepCardIds: ['OP09-048'], runs: 20000, seed: 314159 });
+    const targetCopies = 4, builtinKeepCopies = 4 + 4 + 2 + 2, customKeepCopies = 4;
+    const fillerCopies = 50 - targetCopies - builtinKeepCopies - customKeepCopies;
+    // A redraw requires no selected custom anchor and fewer than two built-in keep cards.
+    const notKeptProbability = (binom(builtinKeepCopies, 0) * binom(fillerCopies, 5) + binom(builtinKeepCopies, 1) * binom(fillerCopies, 4)) / binom(50, 5);
+    const noTargetProbability = miss(targetCopies, 5);
+    const expected = (1 - noTargetProbability) + (noTargetProbability - notKeptProbability) * (1 - missFor(45, targetCopies, 2)) + notKeptProbability * (1 - miss(targetCopies, 7));
+    expect(exactNatural(c)).toBeCloseTo(expected, 14);
+  });
+  it('agrees with an independent custom-anchor Monte Carlo run', () => {
+    const c = config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, keepCardIds: ['OP09-048'], runs: 50000, seed: 271828 });
+    expect(Math.abs(simulate(c).hits[2] / c.runs - exactNatural(c))).toBeLessThan(0.005);
+  });
+  it('treats a zero-copy custom keep card as absent from both the formula and replay trials', () => {
+    const shared = { mode: 'natural' as const, mulligan: true, keepRule: 'searchers' as const, keepSearchers: 2, runs: 1000, seed: 271828 };
+    const withZeroCopyAnchor = config({ ...shared, keepCardIds: ['EB01-002'] });
+    const withoutAnchor = config({ ...shared, keepCardIds: [] });
+    expect(exactNatural(withZeroCopyAnchor)).toBeCloseTo(exactNatural(withoutAnchor), 14);
+    const result = simulate(withZeroCopyAnchor);
+    expect(result.sample.every(trial => trial.initialCustomKeepCards === 0)).toBe(true);
+  });
+  it('does not double-count a target selected as a custom keep card', () => {
+    const withTargetCustom = config({ target: 'OP09-048', mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, keepCardIds: ['OP09-048'] });
+    const withoutCustom = { ...withTargetCustom, keepCardIds: [] };
+    expect(exactNatural(withTargetCustom)).toBeCloseTo(exactNatural(withoutCustom), 14);
+    const t = trial(withTargetCustom, sequence(shuffleChoices(deckFor(originalCounts), arranged(['OP09-048', ...filler, ...life]))), true, 0);
+    expect(t.initialKeepCards).toBe(0);
+    expect(t.initialCustomKeepCards).toBe(0);
+    expect(t.mulligan).toBe(false);
+  });
+  it('does not count target copies as non-target keep cards in the exact formula', () => {
     const c = config({ target: 'EB02-031', mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, runs: 20000, seed: 314159 });
-    const targetCopies = 2, nonTargetSearchers = 8, fillerCopies = 50 - targetCopies - nonTargetSearchers;
-    const notKeptProbability = (binom(nonTargetSearchers, 0) * binom(fillerCopies, 5) + binom(nonTargetSearchers, 1) * binom(fillerCopies, 4)) / binom(50, 5);
+    const targetCopies = 2, nonTargetKeepCards = 8 + 2, fillerCopies = 50 - targetCopies - nonTargetKeepCards;
+    const notKeptProbability = (binom(nonTargetKeepCards, 0) * binom(fillerCopies, 5) + binom(nonTargetKeepCards, 1) * binom(fillerCopies, 4)) / binom(50, 5);
     const noTargetProbability = miss(targetCopies, 5);
     const expected = (1 - noTargetProbability) + (noTargetProbability - notKeptProbability) * (1 - missFor(45, targetCopies, 2)) + notKeptProbability * (1 - miss(targetCopies, 7));
     expect(exactNatural(c)).toBeCloseTo(expected, 14);
@@ -140,26 +172,39 @@ describe('setup, turn order and full mulligan', () => {
     expect(t.mulligan).toBe(false);
     expect(t.hits).toEqual([true]);
   });
-  it('keeps when two duplicate supported searchers meet the threshold and excludes Stage from the count', () => {
+  it('keeps with two duplicate searchers and counts Emptee Bluffs Island toward the threshold', () => {
     const t = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...searcherFive, ...life]))), true, 0);
     expect(t.initialSearchers).toBe(2);
+    expect(t.initialKeepCards).toBe(2);
     expect(t.mulligan).toBe(false);
     expect(t.opening).toEqual(searcherFive);
-    expect(t.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('threshold is met');
+    expect(t.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('2-card threshold is met');
     const stageInitial = ['OP09-060', 'OP09-056', 'OP18-047', 'ST25-002', 'ST25-002'];
-    const withStage = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 1, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...stageInitial, ...life]))), true, 0);
+    const withStage = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...stageInitial, ...life]))), true, 0);
     expect(withStage.initialSearchers).toBe(1);
+    expect(withStage.initialKeepCards).toBe(2);
     expect(withStage.mulligan).toBe(false);
-    expect(withStage.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('1-searcher threshold is met');
-    const stageDeck = arranged([...stageInitial, ...life]);
+    expect(withStage.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('Emptee Bluffs Island');
+    const oneStageInitial = ['OP09-060', 'OP18-047', 'ST25-002', 'ST25-002', 'ST25-005'];
+    const stageDeck = arranged([...oneStageInitial, ...life]);
     const stageReturned = [...stageDeck.slice(5), ...stageDeck.slice(0, 5)];
-    const stageReplacement = arranged([...searcherFive, ...life]);
-    const stageRedraw = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence([...shuffleChoices(deckFor(originalCounts), stageDeck), ...shuffleChoices(stageReturned, stageReplacement)]), true, 0);
-    expect(stageRedraw.initialSearchers).toBe(1);
-    expect(stageRedraw.mulligan).toBe(true);
-    expect(stageRedraw.opening).toEqual(searcherFive);
+    const stageReplacement = arranged([...filler, 'OP09-051', ...life]);
+    const oneStage = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence([...shuffleChoices(deckFor(originalCounts), stageDeck), ...shuffleChoices(stageReturned, stageReplacement)]), true, 0);
+    expect(oneStage.initialKeepCards).toBe(1);
+    expect(oneStage.mulligan).toBe(true);
   });
-  it('uses one full redraw when fewer than the selected searcher count is present', () => {
+  it('keeps a selected custom card even when it is below the built-in threshold', () => {
+    const customInitial = ['OP09-048', 'OP18-047', 'ST25-002', 'ST25-002', 'ST25-005'];
+    const t = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, keepCardIds: ['OP09-048'], turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...customInitial, ...life]))), true, 0);
+    expect(t.initialSearchers).toBe(0);
+    expect(t.initialKeepCards).toBe(1);
+    expect(t.initialCustomKeepCards).toBe(1);
+    expect(t.mulligan).toBe(false);
+    expect(t.opening).toEqual(customInitial);
+    expect(t.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('Your selected keep card Dracule Mihawk is present');
+    expect(t.steps.find(s => s.label === 'Opening hand review')!.detail).toContain('even if the built-in threshold is not met');
+  });
+  it('uses one full redraw when fewer than the selected keep-card count is present', () => {
     const initial = ['OP09-056', 'OP09-057', 'OP18-047', 'ST25-002', 'ST25-002'];
     const initialDeck = arranged([...initial, ...life]);
     const returned = [...initialDeck.slice(5), ...initialDeck.slice(0, 5)];
@@ -167,17 +212,25 @@ describe('setup, turn order and full mulligan', () => {
     const rng = sequence([...shuffleChoices(deckFor(originalCounts), initialDeck), ...shuffleChoices(returned, replacement)]);
     const t = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 3, turn: 0 }), rng, true, 0);
     expect(t.initialSearchers).toBe(2);
+    expect(t.initialKeepCards).toBe(2);
     expect(t.mulligan).toBe(true);
     expect(t.opening).toEqual(replacement.slice(0, 5));
     expect(t.steps.some(s => s.label === 'Full-hand redraw')).toBe(true);
   });
-  it('target presence overrides even a five-searcher threshold and natural-only mode still counts searchers', () => {
+  it('target presence overrides even a five-card threshold and natural-only mode still counts keep cards', () => {
     const targetHand = arranged(['EB05-021', ...filler, ...life]);
     const kept = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 5, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), targetHand)), true, 0);
     expect(kept.initialSearchers).toBe(0);
+    expect(kept.initialKeepCards).toBe(0);
     expect(kept.mulligan).toBe(false);
+    const targetSearcherHand = arranged(['EB02-031', ...filler, ...life]);
+    const targetSearcher = trial(config({ target: 'EB02-031', mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), targetSearcherHand)), true, 0);
+    expect(targetSearcher.initialSearchers).toBe(0);
+    expect(targetSearcher.initialKeepCards).toBe(0);
+    expect(targetSearcher.mulligan).toBe(false);
     const natural = trial(config({ mode: 'natural', mulligan: true, keepRule: 'searchers', keepSearchers: 2, turn: 0 }), sequence(shuffleChoices(deckFor(originalCounts), arranged([...searcherFive, ...life]))), true, 0);
     expect(natural.initialSearchers).toBe(2);
+    expect(natural.initialKeepCards).toBe(2);
     expect(natural.mulligan).toBe(false);
   });
 });
@@ -293,6 +346,14 @@ describe('configuration input errors', () => {
     const c = config({ [key]: value });
     expect(configError(c)).not.toBe('');
     expect(() => simulate(c)).toThrow(configError(c));
+  });
+  it('validates custom keep-card choices while allowing zero-copy catalog cards', () => {
+    expect(configError(config({ keepCardIds: ['EB01-002'] }))).toBe('');
+    for (const keepCardIds of [['OP99-999'], ['OP09-042'], ['EB05-021'], ['OP09-048', 'OP09-048']] as string[][]) {
+      const c = config({ keepCardIds });
+      expect(configError(c)).toMatch(/custom keep cards/);
+      expect(() => simulate(c)).toThrow(/custom keep cards/);
+    }
   });
   it('rejects non-50 decks, fractional/out-of-range quantities, missing counts and absent targets', () => {
     expect(configError(config({ counts: { ...originalCounts, 'EB05-021': 3 } }))).toMatch(/exactly 50/);

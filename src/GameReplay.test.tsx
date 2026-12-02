@@ -15,7 +15,7 @@ describe('Visual trial replay',()=>{
   render(<GameReplay result={searcherResult}/>);
   fireEvent.click(screen.getByText('Opening hand review').closest('button')!);
   expect(screen.getByRole('heading',{name:'Opening hand review'})).toBeTruthy();
-  expect(screen.getAllByText(/supported searchers/).some(element=>element.textContent?.includes('Decision:'))).toBe(true);
+  expect(screen.getAllByText(/qualifying keep cards/).some(element=>element.textContent?.includes('Decision:'))).toBe(true);
  });
  it('plays and pauses the timeline',()=>{vi.useFakeTimers();render(<GameReplay result={result}/>);fireEvent.click(screen.getByRole('button',{name:'Play replay'}));expect(screen.getByRole('button',{name:'Pause replay'})).toBeTruthy();fireEvent.click(screen.getByRole('button',{name:'Pause replay'}));expect(screen.getByRole('button',{name:'Play replay'})).toBeTruthy();});
 });

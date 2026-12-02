@@ -1,7 +1,7 @@
 import {useEffect,useState} from 'react';
 import {ArrowDown,FlaskConical,Shuffle,Target,Library,ArrowRight} from 'lucide-react';
 import {configError,effectiveKeepRule,type Config} from './engine';
-import {libraryCards} from './cards';
+import {libraryCards,targetIds} from './cards';
 import {readDraft,STORAGE_KEY} from './deck';
 import {Controls} from './components/Controls';
 import {Results} from './components/Results';
@@ -15,8 +15,8 @@ import alvida from './assets/alvida.webp';
 import smallAlvida from './assets/alvida-small.webp';
 export default function App(){
  const [config,setConfig]=useState<Config>(readDraft),[page,setPage]=useState<'library'|'simulator'>(window.location.hash==='#simulator'?'simulator':'library'),[saveWarning,setSaveWarning]=useState('');const sim=useSimulation();
- useEffect(()=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify({leader:config.leader||'OP09-042',counts:config.counts,target:config.target,mode:config.mode,reserveLeader:config.reserveLeader,keepRule:effectiveKeepRule(config),keepSearchers:config.keepSearchers}));setSaveWarning('');}catch{setSaveWarning('Browser storage is unavailable. Export your deck to keep a copy.');}},[config]);
- const update=(c:Config)=>{sim.clearError();setConfig(c);};
+ useEffect(()=>{try{localStorage.setItem(STORAGE_KEY,JSON.stringify({leader:config.leader||'OP09-042',counts:config.counts,target:config.target,mode:config.mode,reserveLeader:config.reserveLeader,keepRule:effectiveKeepRule(config),keepSearchers:config.keepSearchers,keepCardIds:config.keepCardIds}));setSaveWarning('');}catch{setSaveWarning('Browser storage is unavailable. Export your deck to keep a copy.');}},[config]);
+ const update=(next:Config)=>{sim.clearError();setConfig({...next,keepCardIds:next.keepCardIds.filter(id=>!targetIds(next.target).includes(id))});};
  const navigate=(next:'library'|'simulator')=>{setPage(next);history.replaceState(null,'',next==='library'?'#cards':'#simulator');window.scrollTo({top:0,behavior:'smooth'});};
  return <div className="min-h-screen bg-paper text-ink"><header className="border-b border-stone-200/70"><div className="page-width flex items-center justify-between h-20 gap-4"><button type="button" onClick={()=>navigate('library')} className="flex items-center gap-3 font-display text-sm sm:text-xl font-extrabold"><span className="brand-mark"><FlaskConical size={22}/></span>Grand Line Lab<span className="hidden md:inline text-xs uppercase tracking-widest font-sans font-medium text-slate-400 ml-2">One Piece TCG</span></button><nav className="flex gap-2 text-sm text-slate-500"><button type="button" onClick={()=>navigate('library')} aria-pressed={page==='library'} className={cn('nav-tab',page==='library'&&'active')}><Library size={15} className="hidden sm:inline"/>Card library</button><button type="button" onClick={()=>navigate('simulator')} aria-pressed={page==='simulator'} className={cn('nav-tab',page==='simulator'&&'active')}><FlaskConical size={15} className="hidden sm:inline"/>Simulator</button></nav></div></header>
   <main className="page-width pb-12"><SavedDecks config={config} setConfig={update} running={sim.running}/>{page==='library'?<CardLibrary config={config} setConfig={update} running={sim.running} openSimulator={()=>navigate('simulator')} saveWarning={saveWarning}/>:<>

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react';
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {simulate,type Config} from './engine';
 vi.mock('./simulation.worker?worker&inline',()=>({default:class MockWorker{
  onmessage:((event:{data:unknown})=>void)|null=null;onerror:unknown=null;stopped=false;
@@ -19,15 +19,18 @@ describe('Draw Lab user journeys',()=>{
  it('runs the selected number of games and marks changed settings stale',async()=>{openSimulator();fireEvent.change(screen.getByLabelText('Number of simulations'),{target:{value:'100'}});fireEvent.click(screen.getByRole('button',{name:'Run simulation'}));await screen.findByText(/successful games/);expect((screen.getByRole('button',{name:'Export CSV'}) as HTMLButtonElement).disabled).toBe(false);expect(screen.getByRole('heading',{name:'Trial replay · 1'})).toBeTruthy();fireEvent.change(screen.getByLabelText('Play order'),{target:{value:'second'}});expect(screen.getByText(/Settings changed. Run again/)).toBeTruthy();});
  it('blocks a non-50-card deck and resets all settings',async()=>{openSimulator();fireEvent.change(screen.getByLabelText('Copies of EB02-031'),{target:{value:'1'}});expect(screen.getByRole('alert').textContent).toContain('exactly 50');fireEvent.click(screen.getByRole('button',{name:'Run simulation'}));await waitFor(()=>expect(screen.queryByText(/successful games/)).toBeNull());fireEvent.click(screen.getByRole('button',{name:'Reset experiment'}));expect(screen.getByText('50 / 50')).toBeTruthy();expect(screen.queryByRole('alert')).toBeNull();});
  it('supports either Alvida printing and natural-only mode',()=>{openSimulator();fireEvent.change(screen.getByLabelText(/Target card/),{target:{value:'alvida-any'}});expect(screen.getByText('6 copies in your current deck')).toBeTruthy();fireEvent.change(screen.getByLabelText(/Simulation model/),{target:{value:'natural'}});expect(screen.queryByText('Save 5 DON for Buggy')).toBeNull();});
- it('persists the selected searcher keep strategy across reloads and natural-only mode',async()=>{
+ it('persists the selected card-count keep strategy across reloads and natural-only mode',async()=>{
   openSimulator();
-  fireEvent.click(screen.getByRole('button',{name:'Keep with ≥N searchers'}));
+  fireEvent.click(screen.getByRole('button',{name:'Keep by card count'}));
   fireEvent.change(screen.getByLabelText(/Keep threshold/),{target:{value:'3'}});
-  await waitFor(()=>expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).keepSearchers).toBe(3));
+  fireEvent.change(screen.getByLabelText('Add a custom keep card'),{target:{value:'OP09-048'}});
+  fireEvent.click(screen.getByRole('button',{name:'Add'}));
+  await waitFor(()=>expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).keepCardIds).toEqual(['OP09-048']));
   cleanup();
   render(<App/>);
   fireEvent.click(screen.getByRole('button',{name:'Simulator'}));
   expect((screen.getByLabelText(/Keep threshold/) as HTMLSelectElement).value).toBe('3');
+  expect(within(screen.getByRole('group',{name:'Custom keep cards'})).getByText('OP09-048')).toBeTruthy();
   fireEvent.change(screen.getByLabelText(/Simulation model/),{target:{value:'natural'}});
   await waitFor(()=>expect(JSON.parse(localStorage.getItem(STORAGE_KEY)!).keepRule).toBe('searchers'));
   expect(screen.getByLabelText(/Keep threshold/)).toBeTruthy();
