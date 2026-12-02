@@ -1,7 +1,8 @@
 import {byId,deckSize,targetCount,targetIds,type Card,originalCounts,leaderFor,compatible,getCard,maxCopies} from './cards';
-export type KeepRule='target'|'searchers';
-export type Config={randomSeed?:boolean;leader?:string;target:string;counts:Record<string,number>;order:'first'|'second';endpoint:'turn'|'don';turn:number;don:number;mulligan:boolean;keepRule:KeepRule;keepSearchers:number;keepCardIds:string[];mode:'natural'|'search';phase:'draw'|'main';reserveLeader:boolean;runs:number;seed:number;extraDraws:number};
-export const defaultConfig:Config={randomSeed:true,leader:'OP09-042',target:'EB05-021',counts:{...originalCounts},order:'first',endpoint:'turn',turn:3,don:5,mulligan:true,keepRule:'target',keepSearchers:2,keepCardIds:[],mode:'search',phase:'main',reserveLeader:true,runs:10000,seed:314159,extraDraws:0};
+import {actionPriority, keepGroups, combinationReview, combinationRedrawProbability, validActionPriority, validKeepGroups, type KeepGroup} from './strategies';
+export type KeepRule='target'|'searchers'|'combinations';
+export type Config={keepGroups?:KeepGroup[];actionPriority?:string[];randomSeed?:boolean;leader?:string;target:string;counts:Record<string,number>;order:'first'|'second';endpoint:'turn'|'don';turn:number;don:number;mulligan:boolean;keepRule:KeepRule;keepSearchers:number;keepCardIds:string[];mode:'natural'|'search';phase:'draw'|'main';reserveLeader:boolean;runs:number;seed:number;extraDraws:number};
+export const defaultConfig:Config={keepGroups:keepGroups(undefined),actionPriority:actionPriority(undefined),randomSeed:true,leader:'OP09-042',target:'EB05-021',counts:{...originalCounts},order:'first',endpoint:'turn',turn:3,don:5,mulligan:true,keepRule:'target',keepSearchers:2,keepCardIds:[],mode:'search',phase:'main',reserveLeader:true,runs:10000,seed:314159,extraDraws:0};
 export type ReplayState={hand:string[];deck:string[];life:string[];field:string[];trash:string[];stage:string|null;donTotal:number;donAvailable:number;stageRested:boolean;phase:string;targetInHand:boolean};
 export type Step={turn:number;label:string;detail:string;state?:ReplayState;revealed?:string[]};
 export type Trial={hits:boolean[];ready:boolean[];mulligan:boolean;opening:string[];initialSearchers:number;initialKeepCards:number;initialCustomKeepCards:number;life:string[];steps:Step[];finalHand:string[]};
@@ -10,7 +11,7 @@ export function donAt(turn:number,order:Config['order']){return Math.min(10,orde
 export function goalTurn(config:Config){if(config.endpoint==='turn')return config.turn;for(let t=1;t<=6;t++)if(donAt(t,config.order)>=config.don)return t;return 6;}
 export function drawsAt(turn:number,order:Config['order']){return order==='first'?turn-1:turn;}
 export function missProbability(total:number,copies:number,draws:number){let p=1;for(let i=0;i<draws;i++)p*=Math.max(0,total-copies-i)/(total-i);return p;}
-export function effectiveKeepRule(c:Pick<Config,'keepRule'>):KeepRule{return c.keepRule==='searchers'?'searchers':'target';}
+export function effectiveKeepRule(c:Pick<Config,'keepRule'>):KeepRule{return c.keepRule==='combinations'?'combinations':c.keepRule==='searchers'?'searchers':'target';}
 // Cards that count toward the threshold keep rule: the three supported searchers,
 // Emptee Bluffs Island (Stage) and any custom cards the user chooses. Target copies
 // are handled separately and never double-counted as keep cards.
@@ -26,6 +27,11 @@ export function exactNatural(config:Config,turn=goalTurn(config)){
  const hitOpening=1-missProbability(50,copies,5),redrawSuccess=1-missProbability(50,copies,n);
  if(!config.mulligan)return redrawSuccess;
  if(effectiveKeepRule(config)==='target')return hitOpening+(1-hitOpening)*redrawSuccess;
+ if(effectiveKeepRule(config)==='combinations'){
+  const redrawProbability=combinationRedrawProbability(config.counts,config.target,keepGroups(config.keepGroups));
+  const keptProbability=missProbability(50,copies,5)-redrawProbability;
+  return hitOpening+keptProbability*(1-missProbability(45,copies,n-5))+redrawProbability*redrawSuccess;
+ }
  const targetIdsForKeep=new Set(targetIds(config.target));
  const deckIds=deckFor(config.counts).filter(id=>!targetIdsForKeep.has(id));
  const builtinKeepCopies=deckIds.filter(isBuiltinKeepCard).length;
@@ -45,7 +51,9 @@ export function shuffle<T>(items:T[],rng:()=>number){for(let i=items.length-1;i>
 export function deckFor(counts:Record<string,number>){return Object.entries(counts).flatMap(([id,count])=>Array.from({length:count},()=>id));}
 export function eligible(card:Card,action:Card['action']){if(action==='searchHope')return card.cost>=4;if(action==='searchGuild')return card.crossGuild;if(action==='searchMr3')return(card.crossGuild||card.baroque)&&card.name.replace(/\W/g,'').toLowerCase()!=='mr3galdino';return false;}
 export function configError(c:Config){
- if(!['natural','search'].includes(c.mode)||!['first','second'].includes(c.order)||!['turn','don'].includes(c.endpoint)||!['draw','main'].includes(c.phase)||!['target','searchers'].includes(c.keepRule))return'Invalid simulation settings.';
+ if(!['natural','search'].includes(c.mode)||!['first','second'].includes(c.order)||!['turn','don'].includes(c.endpoint)||!['draw','main'].includes(c.phase)||!['target','searchers','combinations'].includes(c.keepRule))return'Invalid simulation settings.';
+ if(c.keepGroups!==undefined&&!validKeepGroups(c.keepGroups))return'Choose 1–3 combination groups, 1–3 conditions each (6 total maximum), valid catalog IDs and minimums 1–5.';
+ if(c.actionPriority!==undefined&&!validActionPriority(c.actionPriority))return'Action priority must contain each of the four supported actions exactly once.';
  if(!targetIds(c.target).every(id=>getCard(id)&&byId[id].kind!=='Leader'))return'Choose a target card from this deck.';
  const leader=leaderFor(c.leader);if(!leader||leader.kind!=='Leader')return'Choose a valid Leader card.';
  if(deckSize(c.counts)!==50)return'Your main deck must contain exactly 50 cards.';
@@ -71,7 +79,8 @@ export function trial(c:Config,rng:()=>number,audit=false,maxTurns=6):Trial{
  const openingKeepCards=hand.filter(id=>isKeepCard(c,id)).length;
  const openingCustomKeepCards=hand.filter(id=>!targets.has(id)&&c.keepCardIds.includes(id)&&!isBuiltinKeepCard(id)).length;
  const keepRule=effectiveKeepRule(c);
- const keepOpening=hasTarget()||(keepRule==='searchers'&&(openingKeepCards>=c.keepSearchers||openingCustomKeepCards>0));
+ const combination=combinationReview(keepGroups(c.keepGroups),hand);
+ const keepOpening=hasTarget()||(keepRule==='combinations'?combination.matched:keepRule==='searchers'&&(openingKeepCards>=c.keepSearchers||openingCustomKeepCards>0));
  let life:string[]=[],stage=false,stageUsed=false,available=0,totalDon=0,phase='Setup';const field:string[]=[],trash:string[]=[],steps:Step[]=[],hits:boolean[]=[],ready:boolean[]=[];
  const goal=goalTurn(c);
  const log=(turn:number,label:string,detail:string,revealed?:string[])=>{if(audit)steps.push({turn,label,detail,revealed:revealed?[...revealed]:undefined,state:{hand:[...hand],deck:[...deck],life:[...life],field:[...field],trash:[...trash],stage:stage?'OP09-060':null,donTotal:totalDon,donAvailable:available,stageRested:stageUsed,phase,targetInHand:hasTarget()}});};
@@ -90,7 +99,7 @@ export function trial(c:Config,rng:()=>number,audit=false,maxTurns=6):Trial{
     :keepRule==='searchers'
      ?`${keepSummary} Target absent and fewer than ${c.keepSearchers} qualifying keep cards. Decision: return all five and take the one full-hand redraw.`
      :`${keepSummary} Target absent. Decision: return all five and take the one full-hand redraw.`;
- log(0,'Opening hand review',reviewDetail);
+ log(0,'Opening hand review',keepRule==='combinations'?`${combination.detail}. ${targetPresent?'Target present overrides conditions.': 'Target absent.'} Decision: ${!c.mulligan?'keep (mulligan disabled)':keepOpening?'keep this hand':'return all five and take the one full-hand redraw'}.`:reviewDetail);
  if(c.mulligan&&!keepOpening){deck=shuffle([...deck,...hand],rng);hand=deck.splice(0,5);mulligan=true;log(0,'Full-hand redraw','Returned all 5 cards, shuffled all 50, and drew a new opening hand.');}
  const opening=[...hand];life=deck.splice(0,leaderFor(c.leader)?.life??5);
  log(0,mulligan?'Full mulligan':'Opening hand',opening.map(id=>byId[id].name+' ('+id+')').join(', '));
@@ -117,11 +126,19 @@ export function trial(c:Config,rng:()=>number,audit=false,maxTurns=6):Trial{
  const shouldAct=c.mode!=='natural'&&!(turn===goal&&c.phase==='draw');
  if(shouldAct&&!hasTarget()){
  for(let action=0;action<40&&!hasTarget();action++){
- // Stages cost no DON to activate; bottom low-priority cards and retain target cards.
- if(stage&&leaderFor(c.leader)?.crossGuild&&!stageUsed&&hand.length>=2){const bottom=[...hand].sort((a,b)=>priority(a)-priority(b)).slice(0,2);bottom.forEach(id=>hand.splice(hand.indexOf(id),1));deck.push(...bottom);stageUsed=true;log(turn,'Emptee Bluffs Island',`Bottomed ${bottom.map(id=>byId[id].name).join(' + ')}; draw 2.`);draw(2,turn,'Stage draw');continue;}
  const reserved=c.reserveLeader&&(c.leader||'OP09-042')==='OP09-042'&&donAt(turn,c.order)>=5?5:0;
- const candidates=hand.filter(id=>{const card=byId[id];if(!card.action||targets.has(id)||card.cost>available-reserved)return false;if(card.action==='stage')return !stage&&leaderFor(c.leader)?.crossGuild&&hand.length>=2;return['searchMr3','searchGuild','searchHope'].includes(card.action);}).sort((a,b)=>priority(b)-priority(a));
- const id=candidates[0];if(!id)break;available-=byId[id].cost;play(id,turn);
+ // Select the first ELIGIBLE action in the user permutation on every step.
+ // Stage activation and placement use the same priority slot; never replace it.
+ let acted=false;
+ for(const id of actionPriority(c.actionPriority)){
+  if(id==='OP09-060'&&stage&&leaderFor(c.leader)?.crossGuild&&!stageUsed&&hand.length>=2){
+   const bottom=[...hand].sort((a,b)=>priority(a)-priority(b)).slice(0,2);bottom.forEach(id=>hand.splice(hand.indexOf(id),1));deck.push(...bottom);stageUsed=true;log(turn,'Emptee Bluffs Island',`Bottomed ${bottom.map(id=>byId[id].name).join(' + ')}; draw 2.`);draw(2,turn,'Stage draw');acted=true;break;
+  }
+  if(!hand.includes(id)||targets.has(id)||byId[id].cost>available-reserved)continue;
+  if(id==='OP09-060'&&(stage||!leaderFor(c.leader)?.crossGuild||hand.length<2))continue;
+  available-=byId[id].cost;play(id,turn);acted=true;break;
+ }
+ if(!acted)break;
  }
  }
  snapshot();log(turn,`Turn ${turn} checkpoint`,`${donAt(turn,c.order)} total DON; ${available} unspent; target ${hasTarget()?'in hand':'not in hand'}.`);

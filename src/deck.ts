@@ -1,4 +1,5 @@
 import {byId,getCard,leaderFor,maxCopies,targetIds,type Card} from './cards';
+import {migrateDeck} from './deckSnapshot';
 import {defaultConfig,effectiveKeepRule,type Config} from './engine';
 export const STORAGE_KEY='draw-lab-deck-v2';
 export function deckText(c:Config){return [`1 ${c.leader||'OP09-042'}`,...Object.entries(c.counts).filter(([,n])=>n>0).map(([id,n])=>`${n} ${id}`)].join('\n');}
@@ -25,10 +26,10 @@ export function readDraft():Config{
   for(const [id,n] of Object.entries(draft.counts)){const card=getCard(id);if(!card||card.kind==='Leader'||typeof n!=='number'||!Number.isInteger(n)||n<0||n>maxCopies(card))throw new Error('Invalid count');}
   const target=typeof draft.target==='string'&&(draft.target==='alvida-any'||getCard(draft.target)?.kind!=='Leader'&&getCard(draft.target))?draft.target:defaultConfig.target;
   const mode=draft.mode==='search'?'search':'natural';
-  const keepRule=effectiveKeepRule({keepRule:draft.keepRule==='searchers'?'searchers':'target'});
+  const keepRule=effectiveKeepRule({keepRule:draft.keepRule});
   const rawKeepCardIds:unknown[]=Array.isArray(draft.keepCardIds)?draft.keepCardIds:[];
   const keepCardIds=[...new Set(rawKeepCardIds.filter((id):id is string=>typeof id==='string'&&Boolean(getCard(id))&&getCard(id)?.kind!=='Leader'&&!targetIds(target).includes(id)))];
-  return{...structuredClone(defaultConfig),leader:draft.leader,counts:draft.counts,target,mode,reserveLeader:typeof draft.reserveLeader==='boolean'?draft.reserveLeader:defaultConfig.reserveLeader,keepRule,keepSearchers:Number.isInteger(draft.keepSearchers)&&draft.keepSearchers>=1&&draft.keepSearchers<=5?draft.keepSearchers:2,keepCardIds};
+  return migrateDeck({...structuredClone(defaultConfig),...draft,leader:draft.leader,counts:draft.counts,target,mode,reserveLeader:typeof draft.reserveLeader==='boolean'?draft.reserveLeader:defaultConfig.reserveLeader,keepRule,keepSearchers:Number.isInteger(draft.keepSearchers)&&draft.keepSearchers>=1&&draft.keepSearchers<=5?draft.keepSearchers:2,keepCardIds});
  }catch{return structuredClone(defaultConfig);}
 }
 export function findCards(list:Card[],query:string){const q=query.toLowerCase().replace(/[^a-z0-9]/g,'');if(!q)return list;return list.filter(c=>`${c.id} ${c.name} ${c.types?.join(' ')} ${c.effect||''}`.toLowerCase().replace(/[^a-z0-9]/g,'').includes(q));}

@@ -4,6 +4,9 @@ import {Button} from './ui/button';
 
 export function AccountPanel() {
   const account = useGoogleAuth();
+  return <AccountPanelView account={account}/>;
+}
+export function AccountPanelView({account}: {account: ReturnType<typeof useGoogleAuth>}) {
   const disabled = account.loading || account.busy || !!account.setupError;
   return <section aria-label="Google account" className="border-b border-stone-200/70 bg-white/60">
     <div className="page-width py-3 flex flex-wrap items-center justify-between gap-3">
@@ -16,7 +19,7 @@ export function AccountPanel() {
             </span>
           </> : <span className="font-semibold text-ink">Guest · Google login is optional</span>}
         </div>
-        <p className="mt-1">Decks stay in this browser. Signing in does not cloud-sync them.</p>
+        <p className="mt-1">Guest decks stay in this browser. Account named decks sync only when cloud saving is enabled; sign-in never uploads guest lists.</p>
         {account.master && <p className="mt-1">Verified master claim · no management API or access to other users’ data is provided.</p>}
       </div>
       <div className="flex items-center gap-2">

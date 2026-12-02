@@ -1,0 +1,14 @@
+import {it,expect} from 'vitest';
+import {Timestamp} from 'firebase/firestore';
+import {encodeDeck,decodeDeck,cloudNameId} from './model';
+import {defaultConfig} from '../engine';
+import catalog from '../data/catalog.json';
+import {readFileSync} from 'node:fs';
+it('full cloud wire roundtrip supports groups, settings and unlimited copies',()=>{const config={...defaultConfig,counts:{'OP01-075':50},keepRule:'combinations' as const,keepGroups:[[{kind:'card' as const,cardId:'OP01-075',min:5}]],turn:6,randomSeed:false};const wire=encodeDeck(' Cloud ',config,1,Timestamp.fromMillis(0));expect(wire.deck.unlimitedCards).toEqual({'OP01-075':50});expect(wire.deck.cards).toEqual({});expect(wire.deck.keepGroups[0].conditions).toEqual(['C:OP01-075:5']);expect(decodeDeck('id',wire).deck).toEqual(config);});
+it('canonical names have transactional uniqueness without email ownership',async()=>{expect(await cloudNameId(' Alpha ')).toEqual(await cloudNameId('alpha'));expect(await cloudNameId('Beta')).not.toEqual(await cloudNameId('Alpha'));expect(await cloudNameId('Alpha')).toMatch(/^[0-9a-f]{64}$/);});
+it.each(['S:0','H:6','C:OP99-999:1','C:OP09-042:1','S:1,H:1'])('rejects malformed wire condition %s',condition=>{const wire=encodeDeck('Cloud',defaultConfig,1,Timestamp.now());wire.deck.keepGroups[0].conditions=[condition];expect(()=>decodeDeck('id',wire)).toThrow();});
+it('rejects invalid quantities, legacy nested arrays and missing ACK timestamp',()=>{const wire=encodeDeck('Cloud',defaultConfig,1,Timestamp.now());wire.deck.cards['OP09-060']=5;expect(()=>decodeDeck('id',wire)).toThrow();const invalid=encodeDeck('Cloud',defaultConfig,1,null);expect(()=>decodeDeck('id',invalid)).toThrow('timestamp');});
+it('generated compact regex exactly matches catalog membership across all possible set numbers',()=>{const rules=readFileSync('firestore.rules','utf8');for(const [fn,kind] of [['mainCard','main'],['leaderCard','Leader']]){const pattern=rules.match(new RegExp('function '+fn+'[^\\n]+matches\\(\'([^\']+)\'\\)'))![1];const regex=new RegExp('^(?:'+pattern+')$');const wanted=new Set(catalog.filter(c=>kind==='main'?c.kind!=='Leader':c.kind==='Leader').map(c=>c.id));for(const set of new Set(catalog.map(c=>c.id.split('-')[0]))){for(let n=0;n<1000;n++){const id=set+'-'+String(n).padStart(3,'0');expect(regex.test(id),id).toBe(wanted.has(id));}}}});
+
+it('NFC/NFD names use the same new document ID',async()=>{expect(await cloudNameId('Café')).toBe(await cloudNameId('Cafe\u0301'));expect(encodeDeck(' Cafe\u0301 ',defaultConfig,1,Timestamp.now()).name).toBe('Café');});
+it('legacy active records without a deleted flag still decode; malformed flags fail',()=>{const wire=encodeDeck('Old',defaultConfig,1,Timestamp.now());delete wire.deleted;expect(decodeDeck('id',wire).deleted).toBe(false);expect(()=>decodeDeck('id',{...wire,deleted:'yes'} as any)).toThrow('schema');});
