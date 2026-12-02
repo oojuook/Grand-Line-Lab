@@ -1,140 +1,141 @@
 # Grand Line Lab — Build. Shuffle. Test.
 
-A browser-only One Piece Card Game deck builder and target-acquisition simulator. The default Blue Buggy preset uses Hope (EB02-031) x2 instead of I Pray For Your Success. x2.
+Vite + React + TypeScript One Piece TCG deck builder, probability simulator and replay. Optional Firebase Google login and **UID-private Firestore named decks**; guests retain browser-local saving. No analytics, sharing, master data bypass, game server or framework migration.
 
-## What's included
-
-- 2,950 unique card numbers from all 62 series in the official Bandai English card-list selector, fetched December 1, 2026. Includes OP01–OP18, EB01–EB05, ST01–ST36, promotional cards and reprints. Alternate art is deduplicated by card number; it does not create additional deck copies. See `src/data/catalog-meta.json` for exact provenance and coverage.
-- Search by card number, name, type or effect; filters for color, category, set code and printed cost. Browse Leaders, Characters, Events and Stages.
-- Choose a Leader, add/remove cards and edit counts. Preserve incompatible cards in drafts while warning before simulation. Main deck must be 50 cards with compatible colors and printing copy limits. Printed “any number of this card” exceptions are recognized. This is not a complete regional ban/rotation/special-Leader legality checker.
-- Card details show source effect/Trigger text and whether the simulator implements the effect.
-- Import/export plain deck lists (`1 OP09-042`, `4 OP09-056`, or `OP09-056 x4`). Invalid IDs, conflicting/negative quantities, multiple Leaders and over-limit printings are rejected without partial changes.
-- Deck, Leader, target, model, keep rule, keep threshold and custom keep cards auto-save to localStorage. Corrupted drafts fall back safely to the Buggy preset. Browser storage failures show an export reminder. Google login is optional; there is no cloud sync or application backend.
-- Choose any main-deck card as the target; either Alvida printing remains supported as a combined target. Choose own turn 1–6 or at-least-DON milestone 1–10, first/second player, checkpoint, one full-hand redraw and adjustable keep rule, seed and 100–1,000,000 simulations. Runs use an inline Web Worker with cancellation and progress; changed settings mark old results stale.
-
-The card-count keep rule has four built-in card groups, including duplicate copies: Mr.3, Cross Guild and Hope (search effects) plus Emptee Bluffs Island (Stage). Keep the opening hand when it contains the selected target or at least the configured threshold (default two) of those built-in keep cards. You can also add any other non-Leader catalog card by exact card number or unique name as a custom always-keep card; built-in keep cards and the selected target are already handled, so the picker does not add them again. Any selected custom card in the opening hand keeps that hand even when the built-in threshold is not met. Otherwise the simulator performs the one allowed full-hand redraw. This rule can be used in either simulation model: in natural-only mode, keep cards are used only as an opening-hand heuristic and their effects are not resolved. Replay's opening-hand review records the count, names and the explicit keep-or-redraw decision. A custom card with zero copies in the current deck cannot appear, so it never counts.
-
-## Multiple saved decks
-
-The Saved decks panel stores multiple named lists in `grand-line-lab-saved-decks-v1` in localStorage, separately from the existing auto-saved working draft. Save as new, load, update, rename, delete and export individual lists. Each slot stores the Leader, card quantities, target, simulation model, Buggy-reserve setting, keep rule, keep threshold and custom keep-card IDs; other experiment settings stay unchanged when loading. Slots saved before the keep-rule feature migrate to the target rule, threshold two and no custom cards. Incomplete or color-incompatible drafts may be saved, but simulations still require a valid deck.
-
-Loading a different list, updating a saved list and deleting require confirmation. Duplicate names are rejected. Storage errors do not report success or overwrite corrupted data, and concurrent tab changes are checked before writing. This is browser/device-local storage, not account or cloud sync. Export important lists as backups; import them in the card library and save under a name to restore them.
-
-## Replay and randomness
-
-Fresh randomness is enabled by default: each run receives a new browser-crypto seed. Every trial uses a Fisher–Yates shuffle, and a mulligan returns all five cards before a full reshuffle. Repeatedly shuffling an already uniformly shuffled deck does not improve its randomness. Search leftovers follow the rules by going to the deck bottom, not being shuffled.
-
-Turn off fresh randomness and enter the recorded run seed to reproduce a run. Per-trial RNG states allow direct replay of any trial, including beyond the first six. Use playback, the step slider or the action log to inspect hand, field, Stage, DON, Life and trash. Hidden Life/deck order are concealed by default; inspection and JSON export can reveal them. Optional turns through turn six are a solo projection and do not affect checkpoint statistics. This is not a full two-player match or an all-card-effects engine.
-
-## Run locally
+## Run and validate (Node 22, public npm)
 
 ```sh
-npm ci
+npm ci --include=dev --registry=https://registry.npmjs.org/
 npm run dev
 npm test -- --pool=threads --maxWorkers=1 --minWorkers=1
-npm run build
-```
-
-Dependencies use the public npm registry (`https://registry.npmjs.org/`) in both `.npmrc` and `package-lock.json`, so public GitHub/Vercel builds do not need access to a private registry. Upload `package.json`, `package-lock.json`, `index.html`, all source/configuration files and `.npmrc` at the repository root. In Vercel use the Vite preset, build command `npm run build`, output `dist`, and install command `npm ci --include=dev`.
-
-Vite prints the development URL. `dist/index.html` is a self-contained upload-safe build: JavaScript, CSS, worker code and 30 compact image atlases containing all 2,950 thumbnails are embedded. No separate image requests are required. Google Fonts have sans-serif fallbacks. Thumbnail artwork is optimized for browsing; printed effects are also available as readable text.
-
-All card thumbnails are locally cached, so they do not depend on cross-site embedding from Bandai's image host. The official host's `Cross-Origin-Resource-Policy: same-site` blocks direct third-party image embedding. Official full-size card-reference links still use Bandai's website.
-
-## Simulation scope
-
-1. Shuffle 50 cards, draw five, optionally return all five and reshuffle all 50 for one new hand when the target is absent.
-2. Set the selected Leader's **printed starting Life** after the final opening hand. Leader effects that modify starting Life are not applied. Life remains hidden/unavailable; no damage or automatic Triggers.
-3. Normal own-turn draw; first player skips turn one's draw. DON totals are 1/3/5/7/9/10 going first and 2/4/6/8/10 going second.
-4. Natural mode supports any basic color-compatible deck and only draws normally.
-5. Search mode implements **only** OP09-056 Mr.3, OP09-057 Cross Guild, EB02-031 Hope and OP09-060 Emptee Bluffs Island. Stage activation requires a Cross Guild Leader. Other searchers, draw-engine Characters, Leader effects, combat and opponent actions are not implemented.
-6. Fixed target-first policy: stop actions once the target is in hand. Otherwise use Stage first, then affordable Mr.3, Cross Guild, Hope, Stage. Search choices prioritize target, then support rank; remainder goes to the bottom rather than a reshuffle. Mr.3 excludes all printings with its name. Stage does not get replaced in this policy. When the field fills, the oldest Character is removed to respect five Characters.
-7. For OP09-042 Buggy only, the save-five-DON setting reserves five once total DON reaches five. Leader play is not executed. An after-draw checkpoint omits the goal turn's Main Phase only; earlier turns still have supported actions.
-
-Success means **target in hand**, not a win, guaranteed play, or optimal strategy. Listing a card in the catalog does **not** imply its gameplay effects are simulated.
-
-## Statistics
-
-With K target copies and n = 5 + normal draws:
-
-- No mulligan: `1 - C(50-K,n)/C(50,n)`.
-- Target-focused full-hand mulligan: `1 - [C(50-K,5)/C(50,5)] * [C(50-K,n)/C(50,n)]`.
-- Card-count full-hand mulligan: split target-absent opening hands into kept and redrawn cases. A hand is kept when either the built-in searcher/Stage count reaches T or at least one selected custom always-keep card is present; otherwise it is redrawn. A kept hand then draws from its 45-card remainder; a redrawn hand is treated as n draws from a fresh 50-card deck.
-
-Hidden Life positions do not alter this unconditional natural-draw formula. Observing specific Life contents would change conditional probabilities. Monte Carlo results use a Wilson 95% sampling interval, describing sampling uncertainty only, not missing gameplay effects. Six sample trials are retained without filtering for wins. The internal extraDraws parameter stays zero in the UI.
-
-## Refresh the catalog and artwork
-
-```sh
-python3 -m pip install requests beautifulsoup4 Pillow
-python3 scripts/fetch-catalog.py
-python3 scripts/cache-artwork.py --workers 24
-python3 scripts/pack-artwork.py
-python3 scripts/inline-artwork.py
-npm run build
-```
-
-The catalog is a bundled snapshot, not an automatically live-updating database. Verify the new metadata and test after refreshing; card availability does not establish regional release or tournament legality.
-
-## Sources
-
-- Official catalog: https://en.onepiece-cardgame.com/cardlist/
-- Official rules: https://en.onepiece-cardgame.com/rules/
-- Supplied Buggy preset: https://gumgum.gg/one-piece/decklists/deck/east/op18/9946846a-339b-45c5-bc3f-15453851bc6c
-
-Independent fan tool. Check official rules and card text before tournament play.
-
-## Google 登录与部署配置
-
-原 Vite/React 项目保留，登录完全可选。卡库、模拟器、工作草稿与 saved decks 的 localStorage 结构不变。登录/退出不会上传、迁移、删除或按账户隔离本地卡组；同一浏览器的使用者仍共享该浏览器本地卡组。需要备份时请导出。没有 Firestore、云同步、Analytics 或管理 API。
-
-### Vercel（由操作者完成）
-
-1. 将完整源码 ZIP 解压后，把**根文件**上传至原项目仓库根目录，不要上传 `dist/index.html` 覆盖源码入口。使用原 `grandlinelab` Vercel 项目；本次代理只部署 Aime 预览，未推送 GitHub/Vercel，原生产网址尚未更新。
-2. Vercel → Project → Settings → Environment Variables：添加 `VITE_FIREBASE_API_KEY`，值只能由操作者从 Firebase `grand-line-lab` → Project settings → Your apps → 对应 Web app 配置中取得。选中 Production，以及需要的 Preview/Development 环境，然后重新部署。Vite 在**构建时**读取，单独修改变量不重新构建不会生效。不要把任何提供文本中的 key 或凭据放进源码；`.env.example` 的 key 留空。Web key 会公开在构建产物中，它不是 Admin 凭据。
-3. Vercel 配置：Framework = Vite；Build = `npm run build`；Output = `dist`；Install = `npm ci --include=dev`；Node.js = 22.x。`.npmrc` 和 lockfile 使用公共 npm registry。SDK 的兼容性 overrides 保持 Firebase 12.6 / Node 22 兼容，并修补 gRPC 传递依赖；Admin SDK 仅为工具 devDependency，不参与浏览器打包。
-4. Firebase Console → Authentication → Sign-in method → Google：Enable，选择项目 support email 并保存。
-5. Authentication → Settings → Authorized domains：添加 `grandlinelab.vercel.app`；若测试预览，添加**实际部署返回的预览 hostname**；原预览为 `79a4e92e1160.aime-site.tiktok-row.net`。域名填写不含 `https://`、路径或 `#`；`localhost` 若需要本地测试也需显式添加。保留 `grand-line-lab.firebaseapp.com`。每个不同 Vercel preview hostname 都需授权，不能凭空假定已授权。
-6. 若 Google Cloud → APIs & Services → OAuth consent screen 仍是 Testing，将测试者加入 Test users（或按项目要求发布）；若维护自定义 OAuth client，确认 Authorized redirect URI 包含 `https://grand-line-lab.firebaseapp.com/__/auth/handler`。若 Web key 有 HTTP referrer 限制，将生产/实际预览 origins 加入允许列表，并保证 Firebase Authentication 所需 API 没有被 key 的 API restrictions 禁用。
-7. 实际验收：允许本站弹窗，点击 Sign in with Google，核对账户/Member 状态，退出并确认本地卡组仍可用。配置错误会给出 popup-blocked、unauthorized-domain、operation-not-allowed、invalid-api-key 等引导。未配置 key 时按钮禁用、显示 setup-required，模拟器继续工作。
-
-**当前验证边界：没有提供有效的 build key，也未检查 Firebase 控制台/provider/domain/consent 授权，不能声称 Google OAuth 端到端成功。** SDK mock 测试不替代真实 Google 登录。
-
-### Master 角色：尚未激活，必须由可信操作者授权
-
-浏览器仅在 Firebase 用户 emailVerified、Google linked provider、ID token `email_verified === true`、`firebase.sign_in_provider === 'google.com'`，以及服务器颁发 custom claim `master === true` 同时成立时显示 Master。绝不通过客户端邮箱匹配授权，未验证、非 Google、没有 claim 或字符串 `"true"` 都不成立。Member 不代表额外数据权限；Master badge 也不代表已经存在管理功能或读取其他用户数据的权限。将来新增受保护服务必须在服务端验证 ID token 并执行授权，不能相信 UI 状态。
-
-可信操作者先让目标用户在正确项目中完成一次 Google 登录，在 Firebase Authentication → Users 核对 UID、精确邮箱、验证状态及 Google provider，再在**操作者可信机器**上执行项目里的脚本。不要在公开 CI、浏览器、此沙箱或远程代理环境执行；本次实现没有访问远程凭据或实际修改任何 claim。
-
-- 仅使用操作者外部提供的 Application Default Credentials，例如已由组织批准的 ADC/身份模拟配置或通过外部 `GOOGLE_APPLICATION_CREDENTIALS` 指向仓库外的受控凭据文件；不给 ZIP/仓库放 service account JSON，不创建/下载凭据。ADC 主体需有 `grand-line-lab` 的 Firebase Authentication 用户读取/更新权限，按最小权限配置。
-- `MASTER_EMAIL` **必须由操作者显式设置为唯一授权账户的精确邮箱**，不内置邮箱，不 trim/大小写归一化；`--uid` 必须为核对的同一个 Firebase UID。脚本通过 UID 和 email 两次读取核对身份，拒绝 disabled、未验证或 Google linked email 不一致账户。
-- 默认 dry-run 只读取并显示变更计划；只有显式 `--apply` 会写入。写前再次读取身份及最新 claims，保留无关 claims。Firebase custom claims 没有 compare-and-set，执行时必须与其他授权操作者串行协调，避免并发覆盖。计划输出含账户信息，请不要公开日志。
-
-以下命令通过交互输入避免猜测授权邮箱/UID；先在可信机器上配置外部 ADC，再从项目根目录运行：
-
-```sh
-npm ci --include=dev
-printf 'Exact authorized master email: '
-read -r MASTER_EMAIL
-export MASTER_EMAIL
-printf 'Verified Firebase Google user UID: '
-read -r MASTER_UID
-node scripts/provision-master.mjs --uid "$MASTER_UID"
-# 仔细核对 dry-run 的项目、UID、精确邮箱与 claims；确认后才执行：
-node scripts/provision-master.mjs --uid "$MASTER_UID" --apply
-unset MASTER_EMAIL MASTER_UID
-```
-
-授权后用户用 Google 重新登录或点击 **Refresh role** 强制刷新 token；现有 token 不会即时带上新 claim，自动 token 更新也会重新检查。未完成上述可信授权步骤前，master 激活**未完成**。撤销或改变 claim 需同样由可信管理员操作，客户端没有授予/撤销按钮。
-
-### 验证与源码包
-
-```sh
-npm test -- --pool=threads --maxWorkers=1 --minWorkers=1
+npm run rules:check
+npm run test:rules
 npm run build
 git diff --check
 ```
 
-测试涵盖既有模拟器/卡组回归、纯角色模型、浏览器缺失配置/SSR 安全、mock Firebase 的登录/错误/账户/退出/token 刷新与清理，以及不访问 SDK/网络的 provisioning 校验。ZIP 为最新完整源文件，根 `index.html` 是原 789 字节 Vite 入口；不包含 `dist`、`node_modules`、`.git`、环境文件或凭据（空 key 的 `.env.example` 除外）。
+Rules tests require Java 17+ with pinned Firebase CLI 14.22 (future CLI 15 requires Java 21). They explicitly use **demo-grand-line-lab**, localhost `127.0.0.1:8080`, never production. The first emulator run downloads the public emulator JAR. They refuse non-local emulator hosts. No live Firebase credentials are necessary. Single-worker Vitest avoids this sandbox's parallel worker teardown timeout.
 
-依赖审计：本次 `npm audit --omit=dev` 为 0 漏洞；完整审计仍报告 14 项开发/工具依赖问题（11 moderate、1 high、2 critical），包括既有 Vitest 工具链。没有为此进行无关框架/测试框架主版本迁移。仅运行受信任源码测试，不对外开放 Vite/Vitest 开发服务器或测试 UI；对工具链升级应单独评估。
+`.npmrc` and lockfile use the public npm registry. Firebase Web SDK 12.6 and Admin tooling 13.6 remain Node 22 compatible; Admin SDK is a dev-only trusted provisioning tool, never imported by browser code. Do not expose development/test servers to untrusted networks. Existing toolchain advisories are not addressed by unrelated major upgrades in this task.
+
+## Operator activation — keep production locked until reviewed rules
+
+Google login on `https://grandlinelab.vercel.app/` was confirmed by the user. This sandbox does **not** contain the operator's real Web API key or Firebase/Vercel credentials; no live rules/claims/data were changed here.
+
+1. Firebase Console → project **grand-line-lab** → Firestore Database → Create database → **Production mode**, default `(default)` database, choose the intended region. If already created, keep locked defaults until the packaged rules are reviewed and deployed. Never select test mode or permissive public rules.
+2. On a **trusted operator machine**, extract this source package, review `firestore.rules`, run the commands above, and authenticate Firebase CLI using your approved project identity. Then explicitly deploy **only Firestore rules**:
+   ```sh
+   npx firebase deploy --only firestore:rules --project grand-line-lab
+   ```
+   Do not run this command in an agent sandbox, public CI, or with credentials bundled in the repository. `firebase.json` maps the packaged rules. Catalog changes require `npm run rules:generate`, review, and emulator tests before deploying rules again. Database creation and rule publication are separate steps.
+3. Upload the package's **root source files** to the existing repository root. Do not overwrite the 789-byte source `index.html` with a compiled `dist/index.html`. No remote push is performed by this task.
+4. Existing Vercel project: Framework **Vite**, Node **22.x**, Install `npm ci --include=dev`, Build `npm run build`, Output `dist`.
+5. Set `VITE_FIREBASE_API_KEY` to the real Web configuration key obtained by the operator from Firebase Project settings → Your apps. Keep `.env.example` blank. Set **`VITE_FIRESTORE_ENABLED=true` only after private rules are published**. Select Production and any intended Preview environments, then **rebuild/redeploy**: Vite reads these at build time. A Web key is public client configuration, not Admin authorization; it must never be mistaken for a service-account credential.
+6. Keep Google provider enabled, authorized domains configured for `grandlinelab.vercel.app` and each actual preview hostname, and allow the relevant Firebase APIs/referrers if the Web key is restricted. Cloud Firestore API must be enabled. Missing key disables login but not simulation. A false/missing cloud gate reports Not enabled while preserving guest simulation.
+7. Live acceptance on operator devices: account A saves and loads a named deck on two devices; update on one observes a live revision on the other; stale update/rename/delete rejects, reload and explicitly load the latest revision before retrying. Account B must see only B's decks. Sign out restores the unchanged guest draft. Test permission/offline failures without marking unacknowledged writes Saved.
+
+**Verification boundary:** local tests, mocks, real localhost rules emulator, compiled build, and unauthenticated preview checks are not live Google/Firestore/cross-device acceptance. This implementation does not claim those live checks were performed.
+
+## Persistence and account isolation
+
+- Guests: working draft in `draw-lab-deck-v2`, named lists in `grand-line-lab-saved-decks-v1`. Existing local CRUD, confirmations, duplicate-name rejection, storage error handling and cross-tab stale-write checks remain.
+- Signed in: named decks at **`/users/{immutable Firebase UID}/decks/{deckId}`**. Ownership never uses email. Rules require `email_verified === true` and Google sign-in provider; `master` is deliberately irrelevant. Default-deny rules also reject unknown collections/subcollections and unauthorized list/read/write requests.
+- A named deck includes **all** settings: Leader/counts/target/model, reserve, mulligan/keep settings/groups, action order, first/second, turn/DON endpoint, checkpoint, runs, seed/fresh randomness and extra draws. Legacy browser lists get safe defaults for missing settings, never another account's draft settings. Invalid old action permutations fall back to the default four-action order.
+- Account working drafts auto-save in **`grand-line-lab-account-draft-v1:{encoded UID}`** localStorage, separately from guest drafts and named lists. Sign-in/sign-out/UID switch resets mounted results/worker and loads only that identity's draft; returning to the same UID restores its local draft. This is device-local, unencrypted browser storage, not cloud synchronization or protection from someone with access to the same browser. Clearing browser data removes it. Storage/read failures have explicit warnings; an unreadable existing account draft is not overwritten until the user edits/loads. Export important drafts as backups.
+- Guest data is not silently published on login. Use the explicit Read guest lists → select → name → confirm copy flow. Copies leave guest originals untouched. Account drafts are saved locally even when cloud is disabled or the session is not verified Google.
+- Every cloud scope has a disposable Firebase app with memory-only auth and Firestore cache. Sign-out/switch unmounts the session, unsubscribes, blocks old results and disables network before terminating/deleting the scoped app. **Cancellation is best-effort**: an already committed/dispatched write may finish under the old UID; it cannot be retracted, never changes the new UID's path, and its completion is never presented as new-account success. No Firestore disk cache is enabled; UID-local working drafts are distinct from cloud caches.
+- UI distinguishes Loading, Saving, server-acknowledged named-deck Saved, Error, Permission denied and Not enabled. The separate draft status is never inferred from a healthy library subscription. Cached/pending snapshots never count as Saved. Temporary subscription failures preserve last acknowledged same-UID decks for loading/export, with writes disabled until recovery/reload. Permission denial, successful claims that fail verification, or UID change clear cloud records. Write/CAS errors remain explicit until reload; a successful server snapshot clears subscription-only errors.
+- A token read failure is an error, not proof of an unverified session. Last successfully checked same-UID verification/role are retained with an error, two bounded retries (1s then 3s) and manual Refresh role. A new UID or signed-out state starts unverified; successful claims that fail the Google/verification predicate revoke eligibility. Firestore rules remain the authority on every request; cached role display never grants cloud privilege.
+- New document IDs use SHA-256 of **NFC-normalized, trimmed, lower-case** names. Same-canonical-name Rename is disabled/rejected without changing revision; use Update for draft changes. Rename atomically creates/resurrects the destination and tombstones the source, copying the source's server deck, never the working draft. Same-document updates freeze the exact stored name in rules.
+- **Name/ID enforcement boundary:** Firestore rules can validate an ID's shape and freeze the stored name, but cannot compute SHA-256 or enforce cross-document canonical uniqueness. Ordinary current-client names share one transactional ID; a server preflight refuses known legacy/conflicting names but is not a transactional cross-document constraint. Direct owner SDK creation can still produce a mismatched hash/name; the client quarantines it instead of silently overwriting it. Stronger authority would require a deliberately designed trusted backend, not a redundant `nameKey` field. Ownership is still server-enforced.
+- Records decode independently. Corrupt/name-ID-mismatched records and canonically conflicting active records are excluded from editing with per-record ID warnings; healthy records stay usable. Historical non-NFC hashes are accepted only when they match the stored raw name: readable, warned, never silently rewritten. Update/delete retain the raw immutable name; explicit Rename to the normalized name migrates to the new ID atomically. Conflicts require trusted-operator review/repair; the app never automatically deletes or overwrites corrupt data.
+- Every update/rename/delete compares the user's pinned **revision + generation** inside a transaction. Rules require exactly revision+1 and immutable generation/name on all updates, including tombstoning/resurrection; **client hard deletes are denied**. Deleted records retain the full validated schema with `deleted: true`; active records use false (absent flag means active for legacy v2). Resurrection increments the tombstone revision and keeps generation/name rather than resetting either, so old active versions cannot pass CAS (ABA). No TTL/automatic purge is configured: removing tombstones would remove this monotonic-version protection. Live snapshots do not silently advance a draft's pinned version. Reload, select/load and review latest data before retrying.
+- Cloud schema v2 uses map-keyed normal card quantities (1–4) and a separate allowlisted unlimited-copy map (1–50), up to 50 distinct printings total; 50 custom keep IDs; 80-character names; bounded numeric settings. Groups use map-wrapped lists of compact validated `S:min`, `H:min`, `C:cardId:min` strings to avoid nested arrays and Firestore's 1,000-expression limit. Catalog regexes are generated exact allowlists with delimiter-injection guards, not broad card-number patterns.
+- Drafts may be incomplete or color-incompatible. Saving is not tournament legality approval: simulation still requires exactly 50 cards, legal printed copy counts, compatible Leader colors and a target in the deck. Export important lists as backups.
+
+## Custom mulligan combinations
+
+Select **Custom combinations** for AND conditions inside each group and OR across groups. Target in hand **always keeps**. Each condition has minimum 1–5, counting duplicate physical copies:
+
+- Any Stage: all Stage printings in the bundled catalog, not just the implemented Stage.
+- Supported searcher: **only OP09-056, OP09-057, EB02-031**.
+- Specific card: any valid non-Leader catalog ID, including zero-copy requirements (they cannot match). Enter an exact ID or unique exact name; ambiguous names require an ID.
+
+Up to 3 groups, 3 conditions each, 6 total; configured before simulation, never per-trial prompts. Replay records every condition's actual/required counts, match/failure and keep/redraw reason, including target override. Default group is Stage ≥1 AND supported searcher ≥1.
+
+Existing **Keep by card count** is unchanged: target OR built-in Mr.3/Cross Guild/Hope/OP09-060 threshold OR any selected custom always-keep card. Custom always-keep anchors apply to that mode only, not as an implicit override of custom combinations.
+
+### Exact natural reference
+
+Non-target cards are partitioned into **disjoint Boolean predicate-signature buckets**. Enumerate allocations of five with multivariate-hypergeometric weight `product(C(bucketCopies, allocation)) / C(50,5)`. Overlapping conditions and repeated requirements never double-count probability mass. Target-present opening hands are excluded from redraw enumeration. Let R be the probability of a target-absent hand that fails all groups, K target copies, L later draws:
+
+```
+openingHit = 1 - C(50-K,5)/C(50,5)
+keptWithoutTarget = C(50-K,5)/C(50,5) - R
+success = openingHit
+        + keptWithoutTarget * [1 - C(45-K,L)/C(45,L)]
+        + R * [1 - C(50-K,5+L)/C(50,5+L)]
+```
+
+Kept hands draw from the 45-card remainder; a full redraw returns all five before reshuffling all 50. Life positions do not change the unconditional draw-only formula. Natural mode resolves no card effects. Search mode still shows the exact **natural baseline**, not a claimed exact search probability. Sampling uses a Wilson 95% interval, which does not account for missing gameplay mechanics.
+
+## Supported action priority
+
+Accessible Move up/down buttons order **OP09-060 Stage, OP09-056 Mr.3, OP09-057 Cross Guild, EB02-031 Hope**. First eligible action wins at every step; Stage placement **and activation** follow the chosen order. Default is Stage, Mr.3, Cross Guild, Hope. Natural mode saves but ignores this order.
+
+Eligibility, printed DON costs, Buggy five-DON reserve, target stop, Cross Guild Stage Leader restriction, once-per-refresh activation, bottom-not-shuffle search leftovers, and no Stage replacement remain enforced. Other catalog cards/effects, combat, opponent actions, automatic Life Triggers and Leader actions are not simulated. This is neither a full game nor an optimal strategy engine.
+
+## Catalog, simulator and replay preserved
+
+2,950 deduplicated official English card IDs from 62 series (OP01–OP18, EB01–EB05, ST01–ST36, promos), fetched December 1, 2026; metadata in `src/data/catalog-meta.json`. Browse/filter cards and read effect/Trigger text. Printings and alternate art do not create extra copies. Plain deck-list import rejects invalid/conflicting/over-limit input without partial edits. Export appends full strategy JSON as a comment for inspection; plain list import ignores comments, so it restores card composition, not strategy JSON automatically.
+
+Normal own-turn draws (first player skips turn-one draw), printed starting Life, turn 1–6 or DON milestone 1–10, checkpoints, seed/fresh randomness, 100–1,000,000 trials, cancellable inline worker and replay remain. RNG states allow replay of any trial. Hidden Life/deck order are concealed by default. Optional solo projection through turn six does not change checkpoint statistics. Success means target **in hand**, not a win or guaranteed play.
+
+`dist/index.html` is self-contained with embedded JS/CSS/worker and 30 compact thumbnail atlases. Fonts have fallbacks. Official full-size reference links remain external. Refresh bundled catalog/artwork using the existing `scripts/fetch-catalog.py`, `cache-artwork.py`, `pack-artwork.py`, `inline-artwork.py`; install their requests/BeautifulSoup/Pillow prerequisites only when intentionally refreshing, then regenerate rules and retest.
+
+## Master provisioning remains trusted-only
+
+Badge requires verified Firebase user, linked Google identity, verified Google ID token and exact boolean `master === true`; no client email matching. Master has no private-deck bypass or administration UI.
+
+On a trusted operator machine, supply approved **external ADC**, explicitly set `MASTER_EMAIL` to the exact authorized email (no guessed/default normalization), and explicitly pass the verified Firebase UID:
+
+```sh
+node scripts/provision-master.mjs --uid "$MASTER_UID"
+# Review dry-run identity/project/claim plan; coordinate claim writers serially.
+node scripts/provision-master.mjs --uid "$MASTER_UID" --apply
+```
+
+Default is dry-run. Script verifies UID and email reads, disabled/verified/linked Google state, rechecks before applying and preserves unrelated claims. Custom claims have no CAS: authorized operators must coordinate writes. Never put ADC/service-account files in source, browser, ZIP, public CI or this sandbox. Re-login/Refresh role obtains the new token. No claim mutations were performed here.
+
+## Source delivery
+
+Deliver only the latest `grand-line-lab-cloud-strategies-source.zip`, containing root Vite source entry, source/assets, public lockfile, Firestore rules/config/tests and this README. Exclude `dist`, dependencies, `.git`, caches/logs, real `.env` files and credentials; blank `.env.example` is included. The preview intentionally builds without the operator Web key/cloud gate. Source ZIP is not a live Firebase setup or a remote Git/Vercel push.
+
+Sources: https://en.onepiece-cardgame.com/cardlist/ · https://en.onepiece-cardgame.com/rules/ · supplied Buggy preset https://gumgum.gg/one-piece/decklists/deck/east/op18/9946846a-339b-45c5-bc3f-15453851bc6c
+
+Independent fan tool; consult official rules and card text before tournament play.
+
+## Current package verification
+
+- `npm test -- --pool=threads --maxWorkers=1 --minWorkers=1`: **320/320 tests, 27 files**, clean exit; existing simulator/strategy regression suites retained.
+- `npm run test:rules`: **56/56 real localhost Firestore emulator tests**, clean exit, including maximum schema, ownership, master non-bypass, stale tombstones/resurrection, hard-delete denial, name immutability and malformed/delimiter-injected data.
+- `npm run build`: TypeScript and Vite production build passed; `git diff --check` passed.
+- Unit/integration tests additionally cover account draft resets, late subscription/write isolation, explicit guest copying, server ACK statuses, stale generation/revision transactions, strategy editors, independent physical-hand enumeration and Monte Carlo, generated catalog membership, action legality/replay and worker parity.
+- No repeated dependency installs, audit fixes or unrelated migrations were used to resolve rule failures. The dependency-install audit reported **30 development/toolchain advisories (20 moderate, 7 high, 3 critical)** after adding the required emulator tooling. A fresh runtime-only audit was not performed for this package; do not infer zero vulnerabilities from previous-task results.
+
+## Independent review remediation (baseline 6caf485)
+
+The full read-only review was read before applying changes. These are original baseline references, not current line numbers:
+
+| Finding | Original reference | Resolution / boundary |
+| --- | --- | --- |
+| H1: blind hard delete | `firestore.rules:55`, `repository.ts:79–84` | Hard deletes denied; transactional revisioned tombstones, atomic rename and monotonic resurrection; emulator stale-delete/CAS tests. |
+| H2: token error treated as permission loss | `useGoogleAuth.ts:31–32,43,50`, `useCloudDecks.ts:16–18`, `App.tsx:27` | Preserve last verified same-UID state, bounded retry, revoke on explicit claim/identity facts; integrated auth/cloud continuity test; UID-local drafts. |
+| H3: mutable name and client-only ID hash | `model.ts:38–40`, `firestore.rules:53–54` | Rule name immutability, NFC names, verified raw legacy hashes, collision/mismatch warnings. Hash authority remains explicitly client-only; no speculative backend or redundant `nameKey` schema was added. |
+| M1: in-flight old-account commit | `repository.ts:26,39` | Best-effort network shutdown and disposal; no promise of retracting committed writes. Tests simulate commit finishing after switch and prove no old-account success leaks. Waiting before switching was not adopted: it could indefinitely block sign-out while offline and still cannot undo a dispatched commit. |
+| M2: one corrupt document hides everything | `repository.ts:47–48`, `useCloudDecks.ts:30` | Per-record strict decoding/quarantine warnings, healthy records retained, subscription failures handled separately. |
+| M3: signed-in drafts have no persistence | `App.tsx:27`, `useCloudDecks.ts:16–18` | UID-scoped local auto-save, separate guest key, clear local-only/cloud-unsaved messages and storage failure alerts; export draft available without cloud. Local drafts are retained for same-UID return, not deleted on sign-out. |
+| L1: no-op rename increments version | `repository.ts:69–76`, `CloudSavedDecks.tsx:44` | Disable/reject canonical no-op, no revision change, Update guidance; explicit legacy NFC migration remains supported. |
+| L2: raw updated selection | `CloudSavedDecks.tsx:39` | Pin `snapshotDeck(config)` after successful update; test zero-count/unknown-field removal. |
+
+No dependencies, simulation algorithms, privilege model, provisioning claims, live rules, production database data or Vercel configuration were changed for this remediation. The optional `deleted` flag extends v2 without a destructive migration; existing active v2 records remain compatible with updated rules/client. **Old clients cannot hard-delete after the new rules are published**: deploy the reviewed rules and rebuild/redeploy the updated client together under operator control. Keep production locked before that activation. There is no automatic tombstone TTL or corrupt-record cleanup.

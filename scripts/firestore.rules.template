@@ -1,0 +1,64 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner(uid) {
+      return request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function mainCard(id) { return id is string && id.matches('__MAIN_REGEX__'); }
+    function leaderCard(id) { return id is string && id.matches('__LEADER_REGEX__'); }
+    function integer(n, low, high) { return n is int && n >= low && n <= high; }
+    function idAt(ids, i) {return ids.size() <= i ? true : mainCard(ids[i]);}
+    function ids(ids) { return ids is list && ids.size() <= 50 && ids.toSet().size() == ids.size() && ids.join('').matches('[A-Z0-9-]*') && (ids.size() == 0 || (ids.join(',') + ',').matches('(__MAIN_REGEX__,)*')); }
+    function unlimitedAt(cards, id) {return !(id in cards) || integer(cards[id], 1, 50);}
+    function cards(normal, unlimited) {
+      return normal is map && unlimited is map && normal.size() + unlimited.size() <= 50
+        && ids(normal.keys()) && !normal.keys().hasAny(__UNLIMITED__)
+        && normal.values().toSet().hasOnly([1,2,3,4])
+        && unlimited.keys().hasOnly(__UNLIMITED__) && __UNLIMITED_CHECKS__;
+    }
+    function group(g) {
+      let c = g.conditions;
+      return g.keys().hasOnly(['conditions']) && c is list && c.size()>=1 && c.size()<=3
+        && c.join('').matches('[A-Z0-9:-]*') && (c.join(',')+',').matches('((S:[1-5]|H:[1-5]|C:__MAIN_REGEX__:[1-5]),)*');
+    }
+    function groupAt(g, i) {return g.size() <= i ? true : group(g[i]);}
+    function groupSize(g, i) {return g.size() <= i ? 0 : g[i].conditions.size();}
+    function groups(g) {
+      let n = g.size();
+      let a = g[0];
+      let b = n > 1 ? g[1] : {'conditions': []};
+      let c = n > 2 ? g[2] : {'conditions': []};
+      return g is list && integer(n,1,3) && a.conditions.size()+b.conditions.size()+c.conditions.size()<=6
+        && group(a) && (n<2 || group(b)) && (n<3 || group(c));
+    }
+    function priority(p) {return p is list && p.size()==4 && p.toSet().size()==4 && p.toSet().hasOnly(['OP09-060','OP09-056','OP09-057','EB02-031']);}
+    function deck(d) {
+      return d.keys().hasOnly(['leader','cards','unlimitedCards','target','mode','reserveLeader','keepRule','keepSearchers','keepCardIds','keepGroups','actionPriority','order','endpoint','turn','don','mulligan','phase','runs','seed','randomSeed','extraDraws'])
+        && leaderCard(d.leader) && cards(d.cards,d.unlimitedCards) && (d.target=='alvida-any'||mainCard(d.target))
+        && d.mode in ['natural','search'] && d.order in ['first','second'] && d.endpoint in ['turn','don'] && d.phase in ['draw','main']
+        && d.keepRule in ['target','searchers','combinations'] && integer(d.keepSearchers,1,5) && ids(d.keepCardIds)
+        && groups(d.keepGroups) && priority(d.actionPriority) && integer(d.turn,1,6) && integer(d.don,1,10)
+        && integer(d.runs,100,1000000) && integer(d.seed,0,4294967295) && integer(d.extraDraws,0,3)
+        && d.mulligan is bool && d.randomSeed is bool && d.reserveLeader is bool;
+    }
+    function record(r) {
+      return r.keys().hasOnly(['schemaVersion','generation','name','revision','updatedAt','deck','deleted']) && r.schemaVersion==2
+        && r.get('deleted', false) is bool
+        && r.generation is string && r.generation.matches('[0-9a-f-]{36}') && r.name is string && r.name.size()>=1 && r.name.size()<=80 && r.name.matches('.*[^ ].*')
+        && integer(r.revision,1,2147483647) && r.updatedAt is timestamp && r.updatedAt==request.time && deck(r.deck);
+    }
+    match /users/{uid}/decks/{deckId} {
+      allow read: if owner(uid);
+      // SHA-256 name/ID equality is client-checked, not expressible in rules.
+      // Freeze the name at a document ID; rename creates/resurrects a destination.
+      allow create: if owner(uid) && deckId.matches('[0-9a-f]{64}') && request.resource.data.revision==1 && request.resource.data.get('deleted', false)==false && record(request.resource.data);
+      allow update: if owner(uid) && request.resource.data.name==resource.data.name && request.resource.data.generation==resource.data.generation && request.resource.data.revision==resource.data.revision+1 && record(request.resource.data);
+      // Delete and resurrection are versioned updates (deleted true/false).
+      // Keep tombstones indefinitely unless a trusted server cleanup is designed.
+      allow delete: if false;
+    }
+    // No sharing, email ownership or master bypass. Unknown paths deny by default.
+    match /{document=**} {allow read,write: if false;}
+  }
+}
