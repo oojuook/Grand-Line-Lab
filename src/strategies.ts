@@ -33,7 +33,7 @@ export function conditionMatches(c: KeepCondition, id: string): boolean {
   return c.cardId === id;
 }
 export function conditionLabel(c: KeepCondition): string {
-  return c.kind === 'stage' ? 'any catalog Stage' : c.kind === 'searcher' ? 'supported searcher (Mr.3 / Cross Guild / Hope)' : `${getCard(c.cardId)?.name ?? c.cardId} (${c.cardId})`;
+  return c.kind === 'stage' ? 'any catalog Stage' : c.kind === 'searcher' ? 'supported searcher (OP09-056 / OP09-057 / EB02-031)' : `${getCard(c.cardId)?.name ?? c.cardId} (${c.cardId})`;
 }
 export function combinationReview(groups: KeepGroup[], hand: string[]) {
   const reviews = groups.map(group => group.map(condition => ({condition, count: hand.filter(id => conditionMatches(condition, id)).length})));

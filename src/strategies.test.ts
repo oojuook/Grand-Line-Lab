@@ -24,6 +24,16 @@ describe('custom combination semantics and exact reference',()=>{
  expect(combinationReview(groups,['OP09-048','OP09-048']).matched).toBe(true);
  expect(combinationReview(groups,[]).detail).toContain('0/2 FAIL');
  });
+ it('Emptee + supported-searcher shortcut requires the exact Stage printing AND any supported searcher',()=>{
+ const groups:KeepGroup[]=[[card('OP09-060'),searcher]];
+ const otherStage=catalog.find(c=>c.kind==='Stage'&&c.id!=='OP09-060')!.id;
+ expect(combinationReview(groups,['OP09-060','OP09-056']).matched).toBe(true);
+ expect(combinationReview(groups,['OP09-057','OP09-060','OP09-048']).matched).toBe(true);
+ expect(combinationReview(groups,['OP09-060','OP09-048']).matched).toBe(false);
+ expect(combinationReview(groups,['OP09-060']).matched).toBe(false);
+ expect(combinationReview(groups,[otherStage,'OP09-056']).matched).toBe(false);
+ expect(combinationReview(groups,['OP09-060','OP09-056']).detail).toContain('Emptee Bluffs Island (OP09-060) 1/1 match AND supported searcher (OP09-056 / OP09-057 / EB02-031) 1/1 match → MATCH');
+ });
  it.each(['OP09-056','OP09-057','EB02-031'])('recognizes supported searcher %s',id=>expect(conditionMatches(searcher,id)).toBe(true));
  it('does not silently include other Stage/search effects as searchers',()=>{const id=catalog.find(c=>c.kind==='Stage'&&c.id!=='OP09-060')!.id;expect(conditionMatches(stage,id)).toBe(true);expect(conditionMatches(searcher,id)).toBe(false);expect(conditionMatches(searcher,'OP09-060')).toBe(false);});
  it.each([0,6,1.5])('rejects invalid minimum %s',min=>expect(validKeepGroups([[{...stage,min}]])).toBe(false));
