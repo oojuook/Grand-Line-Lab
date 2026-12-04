@@ -6,10 +6,13 @@
  "scripts": {
   "dev": "vite --host 0.0.0.0",
   "build": "tsc -b && vite build",
-  "test": "vitest run --exclude 'tests/**'",
+  "test": "vitest run --pool=threads --maxWorkers=1 --minWorkers=1 --exclude 'tests/**'",
   "rules:generate": "node scripts/generate-firestore-rules.mjs",
   "rules:check": "node scripts/generate-firestore-rules.mjs --check",
-  "test:rules": "npm run rules:check && firebase emulators:exec --project demo-grand-line-lab --only firestore \"node --test tests/firestore.rules.test.mjs\""
+  "test:rules": "npm run rules:check && firebase emulators:exec --project demo-grand-line-lab --only firestore \"node --test tests/firestore.rules.test.mjs\"",
+  "test:backend": "firebase emulators:exec --project demo-grand-line-lab --only firestore \"vitest run --config vitest.backend.config.ts\"",
+  "test:node-api": "node scripts/check-node-api.mjs",
+  "typecheck:api": "tsc -p tsconfig.api.json"
  },
  "dependencies": {
   "@radix-ui/react-dialog": "^1.1.6",
@@ -20,7 +23,9 @@
   "lucide-react": "^0.468.0",
   "react": "^18.3.1",
   "react-dom": "^18.3.1",
-  "tailwind-merge": "^2.6.0"
+  "stripe": "^23.2.0",
+  "tailwind-merge": "^2.6.0",
+  "firebase-admin": "13.6.0"
  },
  "overrides": {
   "@firebase/app": "0.14.6",
@@ -36,7 +41,7 @@
   "@types/react-dom": "^18.3.5",
   "@vitejs/plugin-react": "^4.3.4",
   "autoprefixer": "^10.4.20",
-  "firebase-admin": "13.6.0",
+  "esbuild": "0.25.12",
   "firebase-tools": "14.22.0",
   "jsdom": "^25.0.1",
   "postcss": "^8.4.49",

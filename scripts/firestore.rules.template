@@ -58,6 +58,9 @@ service cloud.firestore {
       // Keep tombstones indefinitely unless a trusted server cleanup is designed.
       allow delete: if false;
     }
+    // Billing (billing/{sandbox|live}/* and users/{uid}/billing/*), runs, receipts,
+    // customer mappings and allowlists are server-owned: Admin SDK only. They are
+    // intentionally not matched here, so the catch-all below denies every client.
     // No sharing, email ownership or master bypass. Unknown paths deny by default.
     match /{document=**} {allow read,write: if false;}
   }

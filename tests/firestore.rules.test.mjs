@@ -174,3 +174,19 @@ test('rules deliberately cannot validate name hash: clients must quarantine mism
   // This fixture ID is not SHA-256(name); it demonstrates the documented boundary,
   // not a claim of server-authoritative name uniqueness. Updates still freeze name.
 });
+
+test('server-owned billing namespace is never readable or writable by clients', async () => {
+  for (const mode of ['sandbox', 'live']) {
+    const db = dbFor();
+    // Even the rightful owner of the uid cannot read the entitlement mirror or
+    // any server billing document (all writes happen with Admin privileges).
+    await assertFails(getDoc(doc(db, 'billing', mode, 'entitlements', uid)));
+    await assertFails(setDoc(doc(db, 'billing', mode, 'entitlements', uid), {active: true}));
+    await assertFails(setDoc(doc(db, 'billing', mode, 'freeEmailAllowlist', 'a'.repeat(64)), {active: true}));
+    await assertFails(setDoc(doc(db, 'billing', mode, 'payments', 'prepaid:cs_test'), {uid}));
+    await assertFails(getDoc(doc(db, 'users', uid, 'billing', mode)));
+    await assertFails(setDoc(doc(db, 'users', uid, 'billing', mode), {active: true}));
+  }
+  // The anonymous client gets the same deny.
+  await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'billing', 'sandbox', 'entitlements', uid)));
+});
