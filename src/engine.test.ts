@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { cards, byId, originalCounts, deckSize, targetCount, targetIds } from './cards';
-import { configError, defaultConfig, deckFor, donAt, drawsAt, eligible, exactNatural, goalTurn, seededRandom, simulate, trial, type Config } from './engine';
+import { configError, defaultConfig, deckFor, donAt, drawsAt, goalTurn, type Config } from './engine';
+import { exactNatural } from './server/exact';
+import { eligible, seededRandom, simulate, trial } from './server/engine-run';
 
 const config = (patch: Partial<Config> = {}): Config => ({ ...defaultConfig, counts: { ...originalCounts }, mode: 'natural', mulligan: false, ...patch });
 const miss = (copies: number, draws: number) => {

@@ -1,5 +1,7 @@
 import {describe,it,expect} from 'vitest';
-import {defaultConfig,exactNatural,choose,missProbability,trial,seededRandom,deckFor,type Config} from './engine';
+import {defaultConfig,choose,missProbability,deckFor,type Config} from './engine';
+import {exactNatural} from './server/exact';
+import {trial,seededRandom} from './server/engine-run';
 import {combinationReview,combinationRedrawProbability,conditionMatches,validKeepGroups,validActionPriority,DEFAULT_KEEP_GROUPS,DEFAULT_ACTION_PRIORITY,type KeepGroup} from './strategies';
 import catalog from './data/catalog.json';
 import {migrateDeck} from './deckSnapshot';

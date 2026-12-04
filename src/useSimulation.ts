@@ -1,16 +1,51 @@
-import {useEffect,useRef,useState} from 'react';
-import SimulationWorker from './simulation.worker?worker&inline';
-import {configError,type Config,type Result} from './engine';
-import {configForRun} from './random';
-export function useSimulation(){
- const worker=useRef<Worker|null>(null),lastSeed=useRef<number>();const [result,setResult]=useState<Result|null>(null),[running,setRunning]=useState(false),[done,setDone]=useState(0),[error,setError]=useState('');
- const cancel=()=>{worker.current?.terminate();worker.current=null;setRunning(false);setDone(0);};
- useEffect(()=>()=>worker.current?.terminate(),[]);
- const run=(config:Config)=>{cancel();setError('');setDone(0);
-  try{const used=configForRun(config,lastSeed.current??config.seed);const problem=configError(used);if(problem){setError(problem);return;}const next=new SimulationWorker();worker.current=next;lastSeed.current=used.seed;setRunning(true);
-   next.onmessage=({data})=>{if(next!==worker.current)return;if(data.type==='progress')setDone(data.done);if(data.type==='result'){setResult(data.result);setDone(data.result.n);setRunning(false);next.terminate();worker.current=null;}if(data.type==='error'){setError(data.error);cancel();}};
-   next.onerror=()=>{setError('The simulation worker could not run. Please retry in a current browser.');cancel();};next.postMessage(used);
-  }catch{setError('Your browser could not start the random simulation. Try a current version of Chrome, Safari, Firefox or Edge.');cancel();}
- };
- return{result,running,done,error,run,cancel,clearError:()=>setError('')};
+import {useEffect, useRef, useState} from 'react';
+import type {User} from 'firebase/auth';
+import {configError, type Config} from './engine';
+import {errorMessage, runSimulation, type SimResult} from './api';
+
+// Paid runs are produced by the server route only. There is no local engine or
+// worker fallback: without an entitled response the UI shows no numbers.
+export function useSimulation(user: User | null) {
+  const abort = useRef<AbortController | null>(null);
+  const [result, setResult] = useState<SimResult | null>(null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(0);
+
+  const cancel = () => {
+    abort.current?.abort();
+    abort.current = null;
+    setRunning(false);
+    setDone(0);
+  };
+  useEffect(() => () => abort.current?.abort(), []);
+
+  const clearError = () => setError('');
+
+  const run = async (config: Config) => {
+    const problem = configError(config);
+    if (problem) { setError(problem); return; }
+    if (!user) { setError('Sign in with an active plan to run the simulation.'); return; }
+    cancel();
+    const controller = new AbortController();
+    abort.current = controller;
+    setRunning(true);
+    setError('');
+    setDone(0);
+    try {
+      const response = await runSimulation(user, config, controller.signal);
+      if (abort.current !== controller) return;
+      setResult({...response.result, runId: response.runId, exact: response.exact});
+      setDone(response.result.n);
+    } catch (cause) {
+      if (abort.current !== controller) return;
+      if ((cause as {name?: string}).name === 'AbortError') return;
+      setError(errorMessage(cause));
+      setResult(null);
+    } finally {
+      if (abort.current === controller) { abort.current = null; setRunning(false); }
+    }
+  };
+
+  return {result, running, done, error, run, cancel, clearError};
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { compatible, deckSize, getCard, leaders, libraryCards, originalCounts, selectedCards } from './cards';
 import { lifeCount } from './deck';
-import { configError, defaultConfig, deckFor, exactNatural, seededRandom, simulate, trial, type Config } from './engine';
+import { configError, defaultConfig, deckFor, type Config } from './engine';
+import { exactNatural } from './server/exact';
+import { seededRandom, simulate, trial } from './server/engine-run';
 
 // Real blue catalog records, deliberately excluding all original cards and modeled actions.
 const pool = libraryCards.filter(c => compatible(c, 'OP09-042') && !Object.hasOwn(originalCounts, c.id) && !c.action);
